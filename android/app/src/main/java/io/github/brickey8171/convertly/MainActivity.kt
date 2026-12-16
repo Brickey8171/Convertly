@@ -155,7 +155,9 @@ class MainActivity : ComponentActivity() {
 
     private fun q(s: String) = JSONObject.quote(s)
 
-    private fun js(code: String) = web.post { web.evaluateJavascript(code, null) }
+    private fun js(code: String) {
+        web.post { web.evaluateJavascript(code, null) }
+    }
 
     private fun keepScreenOn() = runOnUiThread {
         if (activeJobs.isEmpty()) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
