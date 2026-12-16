@@ -820,7 +820,10 @@ async function renderPreview(blob, name, body) {
     img.onload = () => { const n = document.createElement("div"); n.className = "pv-note"; n.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`; body.appendChild(n); };
     img.onerror = () => note("Your browser can't display this image format, but the file is fine. Download it to open it.");
   } else if (FAMILY[ext] === "video" || type.startsWith("video/")) {
-    body.innerHTML = `<video src="${pvURL(blob)}" controls playsinline></video>`;
+    // MOV/M4V hold the same H.264/AAC as MP4, but many browsers refuse the "video/quicktime" label,
+    // so preview them labelled as MP4 (the downloaded file is unchanged).
+    const playable = ["mov", "m4v", "3gp"].includes(ext) ? new Blob([blob], { type: "video/mp4" }) : blob;
+    body.innerHTML = `<video src="${pvURL(playable)}" controls playsinline></video>`;
     body.querySelector("video").onerror = () => note("Your browser can't play this video format here, but the file is fine. Download it to play it in another app.");
   } else if (FAMILY[ext] === "audio" || type.startsWith("audio/")) {
     body.innerHTML = `<audio src="${pvURL(blob)}" controls></audio>`;
@@ -1001,18 +1004,26 @@ async function fetchLink(it) {
       .then(r => r.json()).then(i => { if (it.status === "busy") { it.title = i.title || it.title; it.thumb = i.thumbnail || null; render(); } })
       .catch(() => {});
     const { id } = await (await api("/api/jobs", { method: "POST", body: JSON.stringify({ url: it.url, format: it.ext, quality: it.quality }) })).json();
+    let j;
     for (;;) {
       await sleep(900);
-      const j = await (await api("/api/jobs/" + id)).json();
+      j = await (await api("/api/jobs/" + id)).json();
       if (j.title && !it.title) { it.title = j.title; render(); }
       if (j.status === "error") throw new Error(j.message || "Download failed");
       if (j.status === "done") break;
       set(j.message || "Working…", j.status === "downloading" && j.progress > 0 ? j.progress : null);
     }
     set("Transferring file…", 0);
-    const res = await api(`/api/jobs/${id}/file`);
+    let res = null;
+    if (j.direct_url) {
+      // Straight from the download service's CDN; falls back to the server if the browser blocks it.
+      try { res = await fetch(j.direct_url); if (!res.ok) res = null; } catch { res = null; }
+    }
+    if (!res) res = await api(`/api/jobs/${id}/file`);
     const blob = await readWithProgress(res, p => set("Transferring file…", p));
-    const name = decodeURIComponent(res.headers.get("X-Filename") || "") || ((it.title || "download") + "." + it.ext);
+    const name = j.name || decodeURIComponent(res.headers.get("X-Filename") || "") || ((it.title || "download") + "." + it.ext);
+    const realExt = extOf({ name, type: "" });
+    if (realExt && realExt !== it.ext && FAMILY[realExt]) it.ext = realExt;
     it.file = new File([blob], name, { type: blob.type || MIME[it.ext] });
     it.targets = targetsFor(it.ext); it.to = it.ext;
     it.blob = it.file; it.name = name; it.status = "done"; it.fetched = true;

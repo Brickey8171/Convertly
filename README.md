@@ -97,6 +97,7 @@ Keep that link private; anyone who has it can use your server.
 | `MAX_DURATION` | `10800` | Longest allowed video, in seconds |
 | `MAX_JOBS` | `2` | Downloads running at the same time |
 | `JOB_TTL` | `3600` | Seconds before finished files are deleted |
+| `VIDKRAKEN_API_KEY` | *(empty)* | If set, YouTube links are downloaded through [VidKraken](https://vidkraken.com) instead of yt-dlp, which avoids YouTube's bot check on cloud servers. Other sites still use yt-dlp. Billed by VidKraken per file size (20 MB minimum per download). |
 | `COOKIES_FILE` | *(empty)* | Path to a `cookies.txt` (Netscape format) for sites that require sign-in |
 
 **Cookies:** if YouTube shows a bot check, export your browser's YouTube cookies as `cookies.txt` (for example with a "Get cookies.txt LOCALLY" extension) and set `COOKIES_FILE` to its path. This only works for a server you run yourself, and the file is personal, so never commit it (it's in `.gitignore`).

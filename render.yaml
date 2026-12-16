@@ -15,3 +15,5 @@ services:
         generateValue: true
       - key: MAX_DURATION
         value: "3600"
+      - key: VIDKRAKEN_API_KEY
+        sync: false   # paste your VidKraken key in the Render dashboard

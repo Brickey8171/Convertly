@@ -7,6 +7,7 @@ A small HTTP API that the Convertly web page (index.html) calls to turn a link
 Run it:     python app.py            (listens on http://localhost:8000)
 Settings:   environment variables, see README.md
 """
+import json
 import os
 import re
 import shutil
@@ -14,9 +15,11 @@ import tempfile
 import threading
 import time
 import uuid
-from urllib.parse import quote, urlparse
+import urllib.error
+import urllib.request
+from urllib.parse import quote, urlencode, urlparse
 
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, Response, jsonify, request, send_file
 
 import yt_dlp
 
@@ -29,6 +32,10 @@ MAX_DURATION = int(os.environ.get("MAX_DURATION", str(3 * 60 * 60)))  # seconds
 MAX_JOBS = int(os.environ.get("MAX_JOBS", "2"))  # downloads running at the same time
 JOB_TTL = int(os.environ.get("JOB_TTL", "3600"))  # finished files are deleted after this many seconds
 COOKIES_FILE = os.environ.get("COOKIES_FILE", "").strip()
+# Optional: VidKraken (https://vidkraken.com) downloads YouTube videos for us, which avoids
+# YouTube's "confirm you're not a bot" block on cloud servers. Other sites still use yt-dlp.
+VIDKRAKEN_API_KEY = os.environ.get("VIDKRAKEN_API_KEY", "").strip()
+VIDKRAKEN_BASE = os.environ.get("VIDKRAKEN_BASE", "https://vidkraken.com/api/v2").rstrip("/")
 
 BLOCKED_HOSTS = ("spotify.com", "spotify.link", "music.apple.com", "tidal.com", "deezer.com")
 
@@ -144,6 +151,108 @@ def cleanup():
             shutil.rmtree(jobs.pop(jid)["tmp"], ignore_errors=True)
 
 
+# ---------------------------------------------------------------- YouTube helpers / VidKraken
+YT_ID = re.compile(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/|v/)|youtu\.be/)([A-Za-z0-9_-]{11})")
+
+
+def youtube_id(url):
+    m = YT_ID.search(url)
+    return m.group(1) if m else None
+
+
+def http_json(url, method="GET", body=None, headers=None, timeout=30):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers={
+        "Accept": "application/json", "User-Agent": "Convertly/1.0",
+        **({"Content-Type": "application/json"} if data else {}), **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else {}
+
+
+def vk(method, path, body=None):
+    try:
+        return http_json(VIDKRAKEN_BASE + path, method, body, {"Authorization": f"Bearer {VIDKRAKEN_API_KEY}"})
+    except urllib.error.HTTPError as e:
+        try:
+            d = json.loads(e.read() or b"{}")
+            code, msg = d.get("code", ""), d.get("error", "")
+        except Exception:
+            code, msg = "", ""
+        if e.code == 401:
+            raise ValueError("The VidKraken API key on the server is wrong or expired.")
+        if e.code == 403 or code == "LIMIT_REACHED":
+            raise ValueError("Your VidKraken plan limit is used up. Check the VidKraken dashboard.")
+        if e.code == 429:
+            raise ValueError("VidKraken is busy with too many downloads. Try again in a minute.")
+        if e.code == 404 or code == "VIDEO_NOT_FOUND":
+            raise ValueError("YouTube video not found.")
+        raise ValueError(f"VidKraken error: {msg or code or 'HTTP ' + str(e.code)}")
+    except urllib.error.URLError as e:
+        raise ValueError(f"Couldn't reach VidKraken ({e.reason}).")
+
+
+VK_ERRORS = {
+    "AGE_RESTRICTED": "This video is age-restricted and can't be downloaded.",
+    "MEMBERS_ONLY": "This video is for channel members only.",
+    "PAYMENT_REQUIRED": "This video needs to be bought or rented on YouTube.",
+    "PRIVATE_VIDEO": "This video is private.",
+    "VIDEO_PREMIERE": "This video is a premiere that hasn't started yet.",
+    "GEO_RESTRICTED": "This video isn't available in the download region.",
+    "VIDEO_PROCESSING": "YouTube is still processing this video. Try again later.",
+    "VIDEO_UNAVAILABLE": "This video is unavailable.",
+    "DRM_PROTECTED": "This video is DRM-protected and can't be downloaded.",
+    "VIDEO_NOT_FOUND": "YouTube video not found.",
+    "FORMAT_UNAVAILABLE": "That quality isn't available for this video. Try a lower one.",
+    "LIVE_STREAM_IN_PROGRESS": "Live streams can't be downloaded while they're live.",
+    "COPYRIGHTED_MUSIC": "VidKraken doesn't download this video because of copyrighted music.",
+    "NO_DOWNLOAD_OPT_OUT": "The owner of this video has opted out of downloads.",
+    "FILE_TOO_LARGE": "This video is too large to download.",
+    "NETWORK_ERROR": "VidKraken had a network problem. Try again.",
+}
+VK_STAGES = {"queued": "Waiting in queue…", "starting": "Starting…", "extracting": "Reading video…",
+             "processing": "Converting…", "uploading": "Almost done…"}
+
+
+def run_vidkraken(job, video_id, fmt, quality, update):
+    vk_format = "audio-mp3" if fmt == "mp3" else ("1080" if quality == "best" else quality)
+    update(status="starting", message="Sending to VidKraken…")
+    r = vk("POST", "/download", {"url": f"https://www.youtube.com/watch?v={video_id}", "format": vk_format})
+    vk_job = r.get("jobId") or r.get("id")
+    if not vk_job:
+        raise ValueError("VidKraken didn't accept the download.")
+    deadline = time.time() + 45 * 60
+    while time.time() < deadline:
+        time.sleep(2)
+        s = vk("GET", f"/download/{vk_job}")
+        if s.get("title") and not job["title"]:
+            update(title=s["title"])
+        status = s.get("status")
+        if status == "COMPLETED":
+            dl = s.get("downloadUrl")
+            if not dl:
+                raise ValueError("VidKraken finished but sent no file.")
+            ext = os.path.splitext(urlparse(dl).path)[1].lstrip(".").lower()
+            if ext not in ("mp3", "mp4", "m4a", "webm", "mov", "mkv"):
+                ext = fmt
+            update(status="done", progress=1.0, message="Ready", remote=dl, size=s.get("fileSize"),
+                   name=safe_name(s.get("title") or job["title"], ext))
+            return
+        if status == "FAILED":
+            code = s.get("errorCode") or ""
+            raise ValueError(VK_ERRORS.get(code, f"VidKraken couldn't download this video ({code or 'unknown error'})."))
+        p = s.get("progress") or {}
+        stage, pct = p.get("stage", "queued"), p.get("percent") or 0
+        if stage == "downloading":
+            update(status="downloading", progress=pct / 100, message=f"Downloading… {pct}%")
+        else:
+            msg = VK_STAGES.get(stage, "Working…")
+            if stage == "queued" and p.get("queuePosition"):
+                msg = f"Waiting in queue (position {p['queuePosition']})…"
+            update(status="converting" if stage in ("processing", "uploading") else "starting", progress=0.0, message=msg)
+    raise ValueError("VidKraken took too long. Try again later.")
+
+
 # ---------------------------------------------------------------- routes
 @app.get("/")
 def index():
@@ -153,7 +262,7 @@ def index():
 @app.get("/api/health")
 def health():
     return jsonify(ok=True, yt_dlp=yt_dlp.version.__version__, ffmpeg=bool(FFMPEG or shutil.which("ffmpeg")),
-                   js_runtime=bool(DENO), key_required=bool(API_KEY))
+                   js_runtime=bool(DENO), key_required=bool(API_KEY), vidkraken=bool(VIDKRAKEN_API_KEY))
 
 
 @app.post("/api/info")
@@ -162,6 +271,20 @@ def info():
     bad = check_url(url)
     if bad:
         return error(bad)
+    vid = youtube_id(url)
+    if vid:
+        # YouTube's public oEmbed gives title + thumbnail without tripping the bot check.
+        try:
+            o = http_json("https://www.youtube.com/oembed?" + urlencode(
+                {"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"}), timeout=10)
+            return jsonify(title=o.get("title"), uploader=o.get("author_name"), duration=None,
+                           thumbnail=o.get("thumbnail_url") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                           site="Youtube", url=f"https://www.youtube.com/watch?v={vid}", is_live=False)
+        except Exception:
+            if VIDKRAKEN_API_KEY:
+                return jsonify(title=None, uploader=None, duration=None,
+                               thumbnail=f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", site="Youtube",
+                               url=f"https://www.youtube.com/watch?v={vid}", is_live=False)
     try:
         with yt_dlp.YoutubeDL({**base_opts(), "skip_download": True}) as ydl:
             data = ydl.extract_info(url, download=False)
@@ -195,7 +318,8 @@ def create_job():
         quality = "best"
     jid = uuid.uuid4().hex
     job = {"id": jid, "status": "queued", "progress": 0.0, "message": "Waiting for a free slot…",
-           "title": None, "file": None, "name": None, "tmp": tempfile.mkdtemp(prefix="convertly-"),
+           "title": None, "file": None, "name": None, "remote": None, "size": None,
+           "tmp": tempfile.mkdtemp(prefix="convertly-"),
            "updated": time.time()}
     with jobs_lock:
         jobs[jid] = job
@@ -208,18 +332,46 @@ def job_status(jid):
     job = jobs.get(jid)
     if not job:
         return error("Unknown or expired job.", 404)
-    return jsonify({k: job[k] for k in ("id", "status", "progress", "message", "title", "name")})
+    data = {k: job[k] for k in ("id", "status", "progress", "message", "title", "name", "size")}
+    data["direct_url"] = job.get("remote")  # the page tries this first (saves server bandwidth)
+    return jsonify(data)
 
 
 @app.get("/api/jobs/<jid>/file")
 def job_file(jid):
     job = jobs.get(jid)
+    if job and job["status"] == "done" and job.get("remote"):
+        return proxy_remote(job)
     if not job or job["status"] != "done" or not job["file"] or not os.path.exists(job["file"]):
         return error("File not ready.", 404)
     mime = "audio/mpeg" if job["file"].endswith(".mp3") else "video/mp4"
     resp = send_file(job["file"], mimetype=mime, as_attachment=True, download_name=job["name"])
     resp.headers["X-Filename"] = quote(job["name"])
     return resp
+
+
+def proxy_remote(job):
+    """Streams a VidKraken file through this server (used if the browser can't fetch it directly)."""
+    try:
+        up = urllib.request.urlopen(urllib.request.Request(job["remote"], headers={"User-Agent": "Convertly/1.0"}),
+                                    timeout=60)
+    except Exception as e:
+        return error(f"Couldn't fetch the finished file ({e}).", 502)
+
+    def stream():
+        with up:
+            while True:
+                chunk = up.read(256 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+
+    name = job["name"] or "download"
+    mime = up.headers.get("Content-Type") or ("audio/mpeg" if name.endswith(".mp3") else "video/mp4")
+    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}", "X-Filename": quote(name)}
+    if up.headers.get("Content-Length"):
+        headers["Content-Length"] = up.headers["Content-Length"]
+    return Response(stream(), mimetype=mime, headers=headers, direct_passthrough=True)
 
 
 # ---------------------------------------------------------------- worker
@@ -240,6 +392,14 @@ def run_job(job, url, fmt, quality):
     def on_post(d):
         if d.get("status") == "started":
             update(status="converting", message="Converting with FFmpeg…")
+
+    vid = youtube_id(url)
+    if VIDKRAKEN_API_KEY and vid:
+        try:
+            run_vidkraken(job, vid, fmt, quality, update)
+        except Exception as e:
+            update(status="error", message=clean_error(e))
+        return
 
     with slots:
         try:
