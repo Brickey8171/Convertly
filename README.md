@@ -38,7 +38,7 @@ render.yaml             one-click Render deploy
 
 ## Download server
 
-A static site can't download from YouTube by itself (browsers block it, and YouTube needs real tooling), so link downloads go through a small server you run. The page talks to it at `http://localhost:8000` by default; change that under **Settings → Download server URL**.
+A static site can't download from YouTube by itself (browsers block it, and YouTube needs real tooling), so link downloads go through a small server you run. The page uses the hosted server at `https://convertly-server.onrender.com` by default. To use one on your own PC, set **Settings → Download server URL** to `http://localhost:8000`.
 
 ### Option A: on your own PC (recommended)
 
@@ -68,7 +68,11 @@ Use this to let others use it without running anything. Keep in mind that **YouT
   docker run -p 8000:8000 -e API_KEY=choose-a-secret -e ALLOWED_ORIGINS=https://brickey8171.github.io convertly-server
   ```
 
-You can share a link that presets the server: `https://brickey8171.github.io/Convertly/?server=https://your-server.example`
+The site uses `https://convertly-server.onrender.com` by default. The access key is **not** in this repo (the page is public). Enter it once per device under **Settings → Server API key**, or open a private setup link that saves it on the device and then removes it from the address bar:
+
+`https://brickey8171.github.io/Convertly/?key=YOUR_KEY` (add `&server=https://other-server.example` to use a different server)
+
+Keep that link private; anyone who has it can use your server.
 
 ### Server settings (environment variables)
 

@@ -102,7 +102,7 @@
       </select>
       <button class="btn pri" id="linkGo" type="submit">Get</button>
     </form>
-    <div class="link-note" id="linkNote">Links are fetched by your own Convertly server, set it in Settings. <a href="https://github.com/Brickey8171/Convertly#download-server" target="_blank" rel="noopener">How to run it</a>. Only download videos you have the right to save.</div>
+    <div class="link-note" id="linkNote">Links are fetched by the Convertly download server, which needs an access key (Settings → Server API key). <a href="https://github.com/Brickey8171/Convertly#download-server" target="_blank" rel="noopener">How to run it</a>. Only download videos you have the right to save.</div>
   </div>
 
   <div class="drop" id="drop" tabindex="0">
@@ -131,7 +131,7 @@
         <input type="number" id="pdfscale" min="0.5" max="4" step="0.5" value="2">
       </label>
       <label>Download server URL
-        <input type="url" id="srvUrl" placeholder="http://localhost:8000" style="width:240px">
+        <input type="url" id="srvUrl" placeholder="https://convertly-server.onrender.com" style="width:260px">
       </label>
       <label>Server API key (if set)
         <input type="password" id="srvKey" placeholder="optional" style="width:160px" autocomplete="off">
@@ -812,7 +812,8 @@ const store = {
   get: k => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
 };
-const srvBase = () => ($("srvUrl").value.trim() || "http://localhost:8000").replace(/\/+$/, "");
+const DEFAULT_SERVER = "https://convertly-server.onrender.com";
+const srvBase = () => ($("srvUrl").value.trim() || DEFAULT_SERVER).replace(/\/+$/, "");
 const srvHeaders = (json) => {
   const h = {};
   if (json) h["Content-Type"] = "application/json";
@@ -924,11 +925,17 @@ $("srvUrl").value = store.get("convertly.server") || "";
 $("srvKey").value = store.get("convertly.key") || "";
 $("srvUrl").addEventListener("change", () => { store.set("convertly.server", $("srvUrl").value.trim()); srvOK = null; checkServer(); });
 $("srvKey").addEventListener("change", () => { store.set("convertly.key", $("srvKey").value.trim()); srvOK = null; checkServer(); });
-// Allow ?server=https://my-server.example to preconfigure the server for friends
-const qsServer = new URLSearchParams(location.search).get("server");
-if (qsServer) { $("srvUrl").value = qsServer; store.set("convertly.server", qsServer); }
-// Only ping the server automatically if one was configured; otherwise wait until it is used.
-if ($("srvUrl").value.trim()) checkServer();
+// Private setup links: ?key=SECRET (and optionally ?server=URL) are saved on this device,
+// then removed from the address bar so they don't stay in history or get shared by accident.
+const qs = new URLSearchParams(location.search);
+if (qs.has("server")) { $("srvUrl").value = qs.get("server"); store.set("convertly.server", qs.get("server")); }
+if (qs.has("key")) { $("srvKey").value = qs.get("key"); store.set("convertly.key", qs.get("key")); }
+if (qs.has("server") || qs.has("key")) {
+  qs.delete("server"); qs.delete("key");
+  history.replaceState(null, "", location.pathname + (qs.toString() ? "?" + qs : "") + location.hash);
+}
+// Only ping the server automatically on devices that have a key saved (avoids waking it for every visitor).
+if ($("srvKey").value.trim() || $("srvUrl").value.trim()) checkServer();
 
 render();
 </script>
