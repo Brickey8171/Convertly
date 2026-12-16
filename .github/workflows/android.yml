@@ -1,0 +1,58 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Build APKs
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Collect APKs
+        run: |
+          mkdir -p out
+          for f in android/app/build/outputs/apk/release/*.apk; do
+            n=$(basename "$f"); n=${n/app-/Convertly-}; n=${n/-release/}
+            cp "$f" "out/$n"
+          done
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Convertly-APK
+          path: out/*.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v1.0.${{ github.run_number }}
+          name: Convertly for Android 1.0.${{ github.run_number }}
+          make_latest: true
+          files: out/*.apk
+          body: |
+            **Which file?** `Convertly-universal.apk` works on every Android phone. `Convertly-arm64-v8a.apk` is smaller and fits almost all phones from 2017 on.
+
+            Install: download the APK on your phone → open it → allow "Install unknown apps" for your browser if asked.
+
+            Link downloads (YouTube and more) run on the phone itself with yt-dlp; files land in **Downloads/Convertly**.

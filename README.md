@@ -18,6 +18,17 @@ A file converter that runs entirely in your browser, plus an optional small serv
 
 File conversions happen on your device; nothing is uploaded. Converter libraries load from jsDelivr the first time they're needed (FFmpeg for audio/video is about 30 MB).
 
+## Android app
+
+Download the latest APK from [Releases](https://github.com/Brickey8171/Convertly/releases) (`Convertly-universal.apk` fits every phone). The app wraps the site and adds:
+
+- **Link downloads on the phone itself**: yt-dlp, FFmpeg and a JavaScript engine run inside the app, so no server is needed. yt-dlp updates itself in the background.
+- Files save to **Downloads/Convertly**.
+- **Share → Convertly** from the YouTube app or the browser fills in the link.
+- If an on-device download fails and a server key is set, it retries through the server.
+
+The APK is built by GitHub Actions (`.github/workflows/android.yml`) on every change in `android/`. It's signed with `android/app/convertly.keystore` (password `convertly`) so updates install over older versions.
+
 ## Repository layout
 
 ```
@@ -28,6 +39,7 @@ server/start-server.bat Windows: double-click to run the server
 server/start-server.sh  macOS / Linux starter
 server/Dockerfile       for hosting the server anywhere
 render.yaml             one-click Render deploy
+android/                Android app (Kotlin WebView + yt-dlp)
 ```
 
 ## Publishing the site (GitHub Pages)

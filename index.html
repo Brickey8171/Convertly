@@ -71,6 +71,8 @@
   .link-note{font-size:12.5px;color:var(--mut);margin-top:8px}
   .link-note.err{color:var(--err)}
   .link-note a{color:var(--acc2)}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#2b2530;border:1px solid var(--line);color:var(--text);padding:10px 16px;border-radius:12px;opacity:0;transition:.25s;pointer-events:none;z-index:9;max-width:90vw;font-size:14px}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
   .thumb{width:46px;height:46px;border-radius:10px;object-fit:cover;background:var(--panel2);border:1px solid var(--line)}
   @media (max-width:600px){
     .item{grid-template-columns:auto 1fr}
@@ -719,7 +721,8 @@ function render() {
     const title = it.file ? it.file.name : (it.title || it.url);
     let meta = it.file ? `${fmtSize(it.file.size)}${FAMILY[it.ext] ? "" : " · this format can only be zipped or Base64-encoded"}` : it.url, cls = "meta";
     if (busy) meta = it.msg || "Converting…";
-    if (it.status === "done") { meta = it.fetched ? `Downloaded (${fmtSize(it.blob.size)}) · pick another format to convert it further` : `Done → ${it.name} (${fmtSize(it.blob.size)})`; cls += " ok"; }
+    if (it.status === "done" && it.savedNative) { meta = `Saved to ${it.savedNative}`; cls += " ok"; }
+    else if (it.status === "done") { meta = it.fetched ? `Downloaded (${fmtSize(it.blob.size)}) · pick another format to convert it further` : `Done → ${it.name} (${fmtSize(it.blob.size)})`; cls += " ok"; }
     if (it.status === "error") { meta = it.msg; cls += " err"; }
     const badge = it.thumb ? `<img class="thumb" src="${esc(it.thumb)}" alt="" referrerpolicy="no-referrer">` : `<div class="badge b-${fam}">${esc(it.ext || "?").slice(0, 5)}</div>`;
     const canPick = it.file && it.targets.length;
@@ -728,7 +731,7 @@ function render() {
       <div style="min-width:0"><div class="name" title="${esc(title)}">${esc(title)}</div><div class="${cls}">${esc(meta)}</div></div>
       <div class="act">
         ${canPick ? `<span style="color:var(--mut)">→</span><select data-act="to" ${busy ? "disabled" : ""}>${(it.fetched && it.status === "done" ? `<option value="${it.ext}" selected>${it.ext.toUpperCase()}</option>` : "") + optionsHTML(it.targets, it.fetched && it.status === "done" ? "" : it.to)}</select>` : ""}
-        ${it.status === "done" ? `<button class="btn pri" data-act="dl">Download</button>` : it.url && !it.file ? (busy ? `<button class="btn" disabled>Working…</button>` : `<button class="btn pri" data-act="retry">Retry</button>`) : `<button class="btn ${busy ? "" : "pri"}" data-act="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : "Convert"}</button>`}
+        ${it.status === "done" && it.savedNative ? `<button class="btn" disabled>Saved ✓</button>` : it.status === "done" ? `<button class="btn pri" data-act="dl">Download</button>` : it.url && !it.file ? (busy ? `<button class="btn" disabled>Working…</button>` : `<button class="btn pri" data-act="retry">Retry</button>`) : `<button class="btn ${busy ? "" : "pri"}" data-act="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : "Convert"}</button>`}
         <button class="x" data-act="rm" title="Remove" ${busy ? "disabled" : ""}>×</button>
       </div>
       <div class="prog ${busy && it.prog == null ? "ind" : ""}" style="width:${busy && it.prog != null ? Math.round(it.prog * 100) : 0}%"></div>
@@ -758,7 +761,27 @@ async function run(it) {
   }
   render();
 }
+function toast(msg, ms = 3500) {
+  let t = $("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms);
+}
+const blobToB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.onerror = rej; r.readAsDataURL(b); });
+async function androidSave(blob, name) {
+  const A = window.ConvertlyAndroid, CH = 1 << 20;
+  const id = A.saveBegin(name, blob.type || "application/octet-stream");
+  for (let o = 0; o < blob.size; o += CH) A.saveChunk(id, await blobToB64(blob.slice(o, o + CH)));
+  const where = A.saveEnd(id);
+  if (!where || where.startsWith("error")) throw new Error(where || "unknown error");
+  toast("Saved to " + where);
+}
 function download(blob, name) {
+  if (window.ConvertlyAndroid && window.ConvertlyAndroid.saveBegin) {
+    toast("Saving…");
+    androidSave(blob, name).catch(e => toast("Saving failed: " + e.message, 6000));
+    return;
+  }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -771,7 +794,7 @@ $("list").addEventListener("click", e => {
   if (b.dataset.act === "go") run(it);
   if (b.dataset.act === "dl") download(it.blob, it.name);
   if (b.dataset.act === "rm") { items = items.filter(i => i !== it); render(); }
-  if (b.dataset.act === "retry") fetchLink(it);
+  if (b.dataset.act === "retry") startLink(it);
 });
 $("list").addEventListener("change", e => {
   if (e.target.dataset.act !== "to") return;
@@ -898,6 +921,25 @@ async function fetchLink(it) {
     render();
   }
 }
+const hasNativeYtdl = () => !!(window.ConvertlyAndroid && window.ConvertlyAndroid.ytdlStart);
+const nativeJobs = {};
+window.__convertlyNative = {
+  progress(id, p, msg) { const it = nativeJobs[id]; if (!it) return; it.msg = msg; it.prog = p >= 0 ? p : null; updateRow(it); },
+  title(id, t) { const it = nativeJobs[id]; if (it && t) { it.title = t; render(); } },
+  done(id, name, where) { const it = nativeJobs[id]; if (!it) return; delete nativeJobs[id]; it.status = "done"; it.name = name; it.title = it.title || name; it.savedNative = where; render(); toast("Saved to " + where); },
+  error(id, msg) {
+    const it = nativeJobs[id]; if (!it) return; delete nativeJobs[id];
+    if ($("srvKey").value.trim() && !it.triedServer) { it.triedServer = true; it.msg = "On-device download failed, trying your server…"; fetchLink(it); return; }
+    it.status = "error"; it.msg = "Error: " + msg; render();
+  },
+};
+function fetchLinkNative(it) {
+  it.status = "busy"; it.msg = "Starting download on this phone…"; it.prog = null; it.savedNative = null;
+  nativeJobs[it.id] = it; render();
+  try { window.ConvertlyAndroid.ytdlStart(String(it.id), it.url, it.ext, it.quality || "best"); }
+  catch (e) { window.__convertlyNative.error(String(it.id), e.message); }
+}
+function startLink(it) { it.triedServer = false; return hasNativeYtdl() ? fetchLinkNative(it) : fetchLink(it); }
 $("linkForm").addEventListener("submit", async e => {
   e.preventDefault();
   const url = $("linkUrl").value.trim();
@@ -908,14 +950,14 @@ $("linkForm").addEventListener("submit", async e => {
   }
   linkNote(null);
   const fmt = document.querySelector('input[name="lfmt"]:checked').value;
-  if (srvOK !== true && !(await checkServer())) {
+  if (!hasNativeYtdl() && srvOK !== true && !(await checkServer())) {
     linkNote(`Can't reach the download server at ${srvBase()}. Start it (see “How to run it”) or set its URL in Settings.`, true);
     return;
   }
   const it = { id: ++uid, url, ext: fmt, quality: $("linkQuality").value, title: "", file: null, targets: [], status: "busy" };
   items.unshift(it);
   $("linkUrl").value = "";
-  fetchLink(it);
+  startLink(it);
 });
 document.querySelectorAll('input[name="lfmt"]').forEach(r => r.addEventListener("change", () => {
   $("linkQuality").disabled = document.querySelector('input[name="lfmt"]:checked').value !== "mp4";
@@ -925,6 +967,13 @@ $("srvUrl").value = store.get("convertly.server") || "";
 $("srvKey").value = store.get("convertly.key") || "";
 $("srvUrl").addEventListener("change", () => { store.set("convertly.server", $("srvUrl").value.trim()); srvOK = null; checkServer(); });
 $("srvKey").addEventListener("change", () => { store.set("convertly.key", $("srvKey").value.trim()); srvOK = null; checkServer(); });
+// Settings injected by the Convertly iPhone/Android app (never part of the public site).
+const NATIVE_CFG = window.CONVERTLY_CONFIG || null;
+if (NATIVE_CFG) {
+  if (NATIVE_CFG.server && !$("srvUrl").value.trim()) $("srvUrl").value = NATIVE_CFG.server;
+  if (NATIVE_CFG.key && !$("srvKey").value.trim()) $("srvKey").value = NATIVE_CFG.key;
+}
+if (hasNativeYtdl()) $("linkNote").textContent = "Links download right on this phone (saved to Downloads/Convertly). Only download videos you have the right to save.";
 // Private setup links: ?key=SECRET (and optionally ?server=URL) are saved on this device,
 // then removed from the address bar so they don't stay in history or get shared by accident.
 const qs = new URLSearchParams(location.search);
