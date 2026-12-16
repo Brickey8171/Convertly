@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convertly – File Converter</title>
+<meta name="description" content="Convert images, audio, video, documents and spreadsheets right in your browser. Nothing is uploaded.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23ff7a45'/><path d='M18 26h22l-6-6M46 38H24l6 6' stroke='white' stroke-width='5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<style>
+  :root{
+    --bg:#121014; --panel:#1b181e; --panel2:#231f27; --line:#332d38; --text:#f1ece8; --mut:#a39aa5;
+    --acc:#ff7a45; --acc2:#ffb347; --ok:#5fd39a; --err:#ff6170; --r:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{min-height:100vh;background:radial-gradient(1200px 500px at 80% -10%,#ff7a4520,transparent 60%),radial-gradient(900px 500px at -10% 10%,#ffb34712,transparent 60%),var(--bg)}
+  .wrap{max-width:920px;margin:0 auto;padding:36px 18px 60px}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+  .logo{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;flex:none}
+  h1{font-size:28px;margin:0;letter-spacing:-.02em}
+  .sub{color:var(--mut);margin:0 0 24px}
+  .drop{border:2px dashed var(--line);border-radius:var(--r);padding:38px 20px;text-align:center;background:var(--panel);cursor:pointer;transition:.15s}
+  .drop:hover,.drop.over{border-color:var(--acc);background:#ff7a450d}
+  .drop b{display:block;font-size:18px;margin-bottom:4px}
+  .drop span{color:var(--mut);font-size:14px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:14px}
+  .chip{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel2);color:var(--mut);border:1px solid var(--line)}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:20px 0 12px}
+  .bar .grow{flex:1}
+  button,select,input{font:inherit;color:inherit}
+  .btn{background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:10px;cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:#4a4250}
+  .btn.pri{background:linear-gradient(135deg,var(--acc),#ff8f50);border:0;color:#1a0f08;font-weight:650}
+  .btn.pri:hover{filter:brightness(1.07)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  select{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer}
+  .list{display:flex;flex-direction:column;gap:10px}
+  .item{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;position:relative;overflow:hidden}
+  .badge{width:46px;height:46px;border-radius:10px;display:grid;place-items:center;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;background:var(--panel2);border:1px solid var(--line)}
+  .b-image{color:#7fd1ff}.b-audio{color:#c79bff}.b-video{color:#ff8fb1}.b-sheet{color:#5fd39a}.b-data{color:#ffd166}.b-doc{color:#ffb347}.b-other{color:var(--mut)}
+  .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meta{color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meta.err{color:var(--err);white-space:normal}
+  .meta.ok{color:var(--ok)}
+  .act{display:flex;gap:8px;align-items:center}
+  .x{background:none;border:0;color:var(--mut);cursor:pointer;font-size:20px;padding:0 4px;line-height:1}
+  .x:hover{color:var(--err)}
+  .prog{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--acc),var(--acc2));width:0;transition:width .2s}
+  .prog.ind{width:30%!important;animation:ind 1.1s infinite ease-in-out}
+  @keyframes ind{0%{left:-30%}100%{left:100%}}
+  details{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px}
+  summary{cursor:pointer;color:var(--mut)}
+  .settings{display:flex;flex-wrap:wrap;gap:18px;padding:10px 0 4px}
+  .settings label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}
+  .settings input[type=number]{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:120px}
+  .empty{color:var(--mut);text-align:center;padding:16px}
+  footer{margin-top:34px;color:var(--mut);font-size:13px}
+  footer p{margin:6px 0}
+  .hidden{display:none!important}
+  @media (max-width:600px){
+    .item{grid-template-columns:auto 1fr}
+    .act{grid-column:1/-1;justify-content:flex-end;flex-wrap:wrap}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><svg width="26" height="26" viewBox="0 0 64 64"><path d="M14 24h28l-8-8M50 40H22l8 8" stroke="#1a0f08" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <h1>Convertly</h1>
+  </header>
+  <p class="sub">Convert images, audio, video, documents and spreadsheets. Everything happens in your browser, so your files never leave your device.</p>
+
+  <div class="drop" id="drop" tabindex="0">
+    <b>Drop files here or click to choose</b>
+    <span>You can also paste an image with Ctrl+V</span>
+    <div class="chips">
+      <span class="chip">PNG · JPG · WEBP · GIF · HEIC · SVG · TIFF · ICO · BMP</span>
+      <span class="chip">MP4 · WEBM · MOV · MKV · AVI</span>
+      <span class="chip">MP3 · WAV · FLAC · OGG · M4A · OPUS</span>
+      <span class="chip">PDF · DOCX · MD · HTML · TXT</span>
+      <span class="chip">XLSX · CSV · ODS · JSON · YAML · XML</span>
+    </div>
+    <input type="file" id="picker" multiple hidden>
+  </div>
+
+  <details>
+    <summary>Settings</summary>
+    <div class="settings">
+      <label>Image quality (JPG/WEBP): <span id="qv">92%</span>
+        <input type="range" id="quality" min="40" max="100" value="92">
+      </label>
+      <label>Max image size in px (0 = original)
+        <input type="number" id="maxdim" min="0" step="16" value="0">
+      </label>
+      <label>PDF page render scale
+        <input type="number" id="pdfscale" min="0.5" max="4" step="0.5" value="2">
+      </label>
+    </div>
+  </details>
+
+  <div class="bar hidden" id="bar">
+    <span class="grow" id="count"></span>
+    <select id="setAll"><option value="">Set all to…</option></select>
+    <button class="btn" id="clear">Clear</button>
+    <button class="btn" id="zipAll" disabled>Download all (.zip)</button>
+    <button class="btn pri" id="convAll">Convert all</button>
+  </div>
+  <div class="list" id="list"></div>
+
+  <footer>
+    <p><b>How it works:</b> Converters load on demand from jsDelivr the first time you need them. Audio and video use FFmpeg compiled to WebAssembly, which downloads about 30 MB once and is slower than desktop FFmpeg, so large videos can take a while.</p>
+    <p><b>Limits:</b> Browser memory caps very large files (roughly 1–2 GB for video). Document conversions keep text, headings, lists, bold and italics, but not complex layouts or embedded images. Generated PDFs use standard fonts, which cover Latin characters (including ä ö ü ß) but not scripts like Chinese or Arabic.</p>
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ---------- Libraries (lazy-loaded from jsDelivr) ---------- */
+const CDN = "https://cdn.jsdelivr.net/npm/";
+const LIBS = {
+  xlsx: "xlsx@0.18.5/dist/xlsx.full.min.js",
+  jspdf: "jspdf@2.5.2/dist/jspdf.umd.min.js",
+  pdfjs: "pdfjs-dist@3.11.174/build/pdf.min.js",
+  mammoth: "mammoth@1.8.0/mammoth.browser.min.js",
+  marked: "marked@12.0.2/marked.min.js",
+  turndown: "turndown@7.2.0/dist/turndown.js",
+  yaml: "js-yaml@4.1.0/dist/js-yaml.min.js",
+  jszip: "jszip@3.10.1/dist/jszip.min.js",
+  heic: "heic2any@0.0.4/dist/heic2any.min.js",
+  docx: "docx@8.5.0/build/index.umd.js",
+};
+const FF_ESM = new URL(CDN + "@ffmpeg/ffmpeg@0.12.15/dist/esm/", location.href).href;
+const FF_CORE = CDN + "@ffmpeg/core@0.12.10/dist/esm/";
+const PDF_WORKER = CDN + "pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+
+const loaded = {};
+function lib(name) {
+  if (!loaded[name]) {
+    loaded[name] = new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = CDN + LIBS[name];
+      s.onload = res;
+      s.onerror = () => { delete loaded[name]; rej(new Error("Could not load " + name + " (are you online?)")); };
+      document.head.appendChild(s);
+    });
+  }
+  return loaded[name];
+}
+async function toBlobURL(url, type) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("Download failed: " + url);
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type }));
+}
+
+/* ---------- FFmpeg (single shared instance, jobs run one at a time) ---------- */
+let ffPromise = null, ffQueue = Promise.resolve();
+function getFFmpeg(onStatus) {
+  if (!ffPromise) {
+    ffPromise = (async () => {
+      onStatus && onStatus("Loading FFmpeg (~30 MB, first time only)…");
+      const { FFmpeg } = await import(FF_ESM + "index.js");
+      const ff = new FFmpeg();
+      // Workers can't be started from another origin, so start a tiny same-origin
+      // module worker that imports the real worker from the CDN.
+      const workerShim = URL.createObjectURL(new Blob([`import ${JSON.stringify(FF_ESM + "worker.js")};`], { type: "text/javascript" }));
+      await ff.load({
+        coreURL: await toBlobURL(FF_CORE + "ffmpeg-core.js", "text/javascript"),
+        wasmURL: await toBlobURL(FF_CORE + "ffmpeg-core.wasm", "application/wasm"),
+        classWorkerURL: workerShim,
+      });
+      return ff;
+    })().catch(e => { ffPromise = null; throw e; });
+  }
+  return ffPromise;
+}
+function runFFmpeg(blob, inExt, outExt, args, onProg, onStatus) {
+  const job = async () => {
+    const ff = await getFFmpeg(onStatus);
+    onStatus && onStatus("Converting…");
+    const inName = "input." + (inExt || "bin"), outName = "output." + outExt;
+    const logs = [];
+    const onLog = ({ message }) => { logs.push(message); if (logs.length > 40) logs.shift(); };
+    const onP = ({ progress }) => { if (onProg && progress >= 0 && progress <= 1) onProg(progress); };
+    ff.on("log", onLog); ff.on("progress", onP);
+    try {
+      await ff.writeFile(inName, new Uint8Array(await blob.arrayBuffer()));
+      await ff.exec(["-i", inName, ...args, "-y", outName]);
+      let data = null;
+      try { data = await ff.readFile(outName); } catch {}
+      if (!data || !data.length) {
+        const hint = logs.filter(l => /error|invalid|not|unsupported/i.test(l)).slice(-2).join(" ") || logs.slice(-2).join(" ");
+        throw new Error("FFmpeg couldn't convert this file. " + hint);
+      }
+      return data;
+    } finally {
+      ff.off("log", onLog); ff.off("progress", onP);
+      try { await ff.deleteFile(inName); } catch {}
+      try { await ff.deleteFile(outName); } catch {}
+    }
+  };
+  const p = ffQueue.then(job, job);
+  ffQueue = p.catch(() => {});
+  return p;
+}
+
+/* ---------- Format registry ---------- */
+const ALIAS = { jpeg: "jpg", jfif: "jpg", yml: "yaml", htm: "html", markdown: "md", tif: "tiff", aif: "aiff", oga: "ogg", mpg: "mpeg", heif: "heic", xlsm: "xlsx" };
+const FAMILY = {};
+const reg = (fam, list) => list.forEach(e => FAMILY[e] = fam);
+reg("image", ["png", "jpg", "webp", "gif", "bmp", "ico", "svg", "avif", "heic", "tiff", "tga"]);
+reg("audio", ["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "aiff", "wma", "amr"]);
+reg("video", ["mp4", "webm", "mov", "avi", "mkv", "flv", "wmv", "m4v", "3gp", "mpeg", "ts", "ogv", "mts"]);
+reg("sheet", ["csv", "tsv", "xlsx", "xls", "ods"]);
+reg("data", ["json", "yaml", "xml"]);
+reg("doc", ["pdf", "docx", "md", "html", "txt"]);
+
+const AUDIO_OUT = ["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "aiff"];
+const VIDEO_OUT = ["mp4", "webm", "mov", "mkv", "avi", "gif"];
+const IMAGE_OUT = ["png", "jpg", "webp", "bmp", "ico", "gif", "tiff", "pdf"];
+const TABLE_OUT = ["xlsx", "xls", "ods", "csv", "tsv", "json", "yaml", "xml", "html"];
+const DOC_OUT = { pdf: ["png", "jpg", "webp", "txt", "docx", "html", "md"], docx: ["pdf", "html", "md", "txt"], md: ["html", "pdf", "docx", "txt"], html: ["pdf", "docx", "md", "txt"], txt: ["pdf", "docx", "html", "md"] };
+const GENERIC = ["zip", "base64"];
+
+const LABEL = { base64: "Base64 text", zip: "ZIP archive" };
+const MIME = {
+  png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", ico: "image/x-icon", tiff: "image/tiff",
+  pdf: "application/pdf", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac", m4a: "audio/mp4", aac: "audio/aac",
+  opus: "audio/ogg", aiff: "audio/aiff", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mkv: "video/x-matroska", avi: "video/x-msvideo",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", ods: "application/vnd.oasis.opendocument.spreadsheet",
+  csv: "text/csv", tsv: "text/tab-separated-values", json: "application/json", yaml: "text/yaml", xml: "application/xml", html: "text/html",
+  md: "text/markdown", txt: "text/plain", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", zip: "application/zip",
+};
+const MIME_TO_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg", "image/bmp": "bmp", "application/pdf": "pdf", "text/plain": "txt" };
+
+function extOf(file) {
+  const m = /\.([a-z0-9]+)$/i.exec(file.name);
+  let e = m ? m[1].toLowerCase() : (MIME_TO_EXT[file.type] || "");
+  return ALIAS[e] || e;
+}
+function targetsFor(ext) {
+  const fam = FAMILY[ext];
+  let t = [];
+  if (fam === "image") t = IMAGE_OUT.concat(ext === "gif" ? ["mp4", "webm"] : []);
+  else if (fam === "audio") t = AUDIO_OUT;
+  else if (fam === "video") t = VIDEO_OUT.concat(AUDIO_OUT);
+  else if (fam === "sheet" || fam === "data") t = TABLE_OUT;
+  else if (fam === "doc") t = DOC_OUT[ext];
+  return t.filter(x => x !== ext).concat(GENERIC);
+}
+
+/* ---------- Helpers ---------- */
+const $ = id => document.getElementById(id);
+const settings = () => ({ quality: +$("quality").value / 100, maxDim: Math.max(0, +$("maxdim").value || 0), pdfScale: Math.min(4, Math.max(0.5, +$("pdfscale").value || 2)) });
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtSize = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1) + " KB" : (b / 1048576).toFixed(1) + " MB";
+const baseName = n => n.replace(/\.[^.]+$/, "") || n;
+const textBlob = (s, ext) => new Blob([s], { type: (MIME[ext] || "text/plain") + ";charset=utf-8" });
+const canvasBlob = (c, type, q) => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error("Your browser can't encode " + type)), type, q));
+
+/* ---------- Images ---------- */
+async function decodeImage(file, ext, onStatus) {
+  let blob = file;
+  if (ext === "heic") {
+    onStatus("Decoding HEIC…");
+    await lib("heic");
+    const r = await heic2any({ blob: file, toType: "image/png" });
+    blob = Array.isArray(r) ? r[0] : r;
+  } else if (ext === "tiff" || ext === "tga") {
+    const d = await runFFmpeg(file, ext, "png", ["-frames:v", "1"], null, onStatus);
+    blob = new Blob([d], { type: "image/png" });
+  } else if (ext === "svg" && !file.type) {
+    blob = new Blob([await file.arrayBuffer()], { type: "image/svg+xml" });
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode().catch(() => { throw new Error("This image couldn't be decoded by your browser."); });
+    let w = img.naturalWidth || 1024, h = img.naturalHeight || 1024;
+    const { maxDim } = settings();
+    if (maxDim && Math.max(w, h) > maxDim) { const s = maxDim / Math.max(w, h); w = Math.round(w * s); h = Math.round(h * s); }
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    c.getContext("2d").drawImage(img, 0, 0, w, h);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+function flatten(c, bg = "#fff") {
+  const o = document.createElement("canvas");
+  o.width = c.width; o.height = c.height;
+  const x = o.getContext("2d");
+  x.fillStyle = bg; x.fillRect(0, 0, o.width, o.height); x.drawImage(c, 0, 0);
+  return o;
+}
+function encodeBMP(c) {
+  const w = c.width, h = c.height, d = flatten(c).getContext("2d").getImageData(0, 0, w, h).data;
+  const row = (w * 3 + 3) & ~3, size = 54 + row * h, buf = new ArrayBuffer(size), v = new DataView(buf), u = new Uint8Array(buf);
+  v.setUint16(0, 0x4d42, true); v.setUint32(2, size, true); v.setUint32(10, 54, true); v.setUint32(14, 40, true);
+  v.setInt32(18, w, true); v.setInt32(22, h, true); v.setUint16(26, 1, true); v.setUint16(28, 24, true);
+  v.setUint32(34, row * h, true); v.setInt32(38, 2835, true); v.setInt32(42, 2835, true);
+  for (let y = 0; y < h; y++) {
+    let o = 54 + (h - 1 - y) * row;
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; u[o++] = d[i + 2]; u[o++] = d[i + 1]; u[o++] = d[i]; }
+  }
+  return new Blob([buf], { type: "image/bmp" });
+}
+async function encodeICO(c) {
+  const s = Math.min(1, 256 / Math.max(c.width, c.height));
+  const o = document.createElement("canvas");
+  o.width = Math.max(1, Math.round(c.width * s)); o.height = Math.max(1, Math.round(c.height * s));
+  o.getContext("2d").drawImage(c, 0, 0, o.width, o.height);
+  const png = new Uint8Array(await (await canvasBlob(o, "image/png")).arrayBuffer());
+  const hdr = new ArrayBuffer(22), v = new DataView(hdr);
+  v.setUint16(2, 1, true); v.setUint16(4, 1, true);
+  v.setUint8(6, o.width >= 256 ? 0 : o.width); v.setUint8(7, o.height >= 256 ? 0 : o.height);
+  v.setUint16(10, 1, true); v.setUint16(12, 32, true); v.setUint32(14, png.length, true); v.setUint32(18, 22, true);
+  return new Blob([hdr, png], { type: "image/x-icon" });
+}
+async function canvasesToPDF(canvases) {
+  await lib("jspdf");
+  const { jsPDF } = window.jspdf;
+  let doc;
+  for (const c of canvases) {
+    const fmt = [c.width, c.height], orient = c.width > c.height ? "l" : "p";
+    if (!doc) doc = new jsPDF({ orientation: orient, unit: "px", format: fmt, hotfixes: ["px_scaling"] });
+    else doc.addPage(fmt, orient);
+    doc.addImage(flatten(c).toDataURL("image/jpeg", settings().quality), "JPEG", 0, 0, c.width, c.height);
+  }
+  return doc.output("blob");
+}
+async function encodeCanvas(c, to, onStatus) {
+  const q = settings().quality;
+  switch (to) {
+    case "png": return canvasBlob(c, "image/png");
+    case "jpg": return canvasBlob(flatten(c), "image/jpeg", q);
+    case "webp": return canvasBlob(c, "image/webp", q);
+    case "bmp": return encodeBMP(c);
+    case "ico": return encodeICO(c);
+    case "pdf": return canvasesToPDF([c]);
+    case "gif": case "tiff": {
+      const png = await canvasBlob(c, "image/png");
+      return new Blob([await runFFmpeg(png, "png", to, [], null, onStatus)], { type: MIME[to] });
+    }
+  }
+  throw new Error("Unsupported image target");
+}
+
+/* ---------- Audio / video ---------- */
+function ffArgs(to) {
+  const even = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+  const h264 = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", "-vf", even, "-c:a", "aac", "-b:a", "160k"];
+  switch (to) {
+    case "mp4": case "mov": return h264.concat(["-movflags", "+faststart"]);
+    case "mkv": return h264;
+    case "webm": return ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "2M", "-c:a", "libvorbis", "-q:a", "5"];
+    case "avi": return ["-c:v", "mpeg4", "-q:v", "4", "-c:a", "libmp3lame", "-b:a", "192k"];
+    case "gif": return ["-vf", "fps=12,scale='min(480,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0", "-an"];
+    case "mp3": return ["-vn", "-c:a", "libmp3lame", "-b:a", "192k"];
+    case "wav": return ["-vn", "-c:a", "pcm_s16le"];
+    case "aiff": return ["-vn", "-c:a", "pcm_s16be"];
+    case "ogg": return ["-vn", "-c:a", "libvorbis", "-q:a", "5"];
+    case "opus": return ["-vn", "-c:a", "libopus", "-b:a", "128k"];
+    case "flac": return ["-vn", "-c:a", "flac"];
+    case "m4a": case "aac": return ["-vn", "-c:a", "aac", "-b:a", "192k"];
+  }
+  return [];
+}
+
+/* ---------- Spreadsheets & data ---------- */
+function xmlToObj(str) {
+  const d = new DOMParser().parseFromString(str, "application/xml");
+  if (d.querySelector("parsererror")) throw new Error("Invalid XML");
+  const conv = el => {
+    const o = {};
+    for (const a of el.attributes) o["@" + a.name] = a.value;
+    const kids = [...el.children];
+    if (!kids.length) {
+      const t = el.textContent.trim();
+      if (!el.attributes.length) return t;
+      if (t) o["#text"] = t;
+      return o;
+    }
+    for (const k of kids) {
+      const v = conv(k), n = k.tagName;
+      if (Object.prototype.hasOwnProperty.call(o, n)) { if (!Array.isArray(o[n])) o[n] = [o[n]]; o[n].push(v); }
+      else o[n] = v;
+    }
+    return o;
+  };
+  return { [d.documentElement.tagName]: conv(d.documentElement) };
+}
+function objToXml(v) {
+  const x = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const nm = s => { s = String(s).replace(/[^\w.-]/g, "_"); return /^[A-Za-z_]/.test(s) ? s : "_" + s; };
+  const node = (tag, val, ind) => {
+    if (Array.isArray(val)) return val.map(e => node(tag, e, ind)).join("");
+    const pad = "  ".repeat(ind);
+    if (val === null || typeof val !== "object") return `${pad}<${tag}>${x(val ?? "")}</${tag}>\n`;
+    let attrs = "", inner = "", text = "";
+    for (const [k, e] of Object.entries(val)) {
+      if (k.startsWith("@")) attrs += ` ${nm(k.slice(1))}="${x(e)}"`;
+      else if (k === "#text") text = x(e);
+      else inner += node(nm(k), e, ind + 1);
+    }
+    if (!inner) return `${pad}<${tag}${attrs}>${text}</${tag}>\n`;
+    return `${pad}<${tag}${attrs}>\n${text ? pad + "  " + text + "\n" : ""}${inner}${pad}</${tag}>\n`;
+  };
+  let root = "root", body = v;
+  if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1) { root = nm(Object.keys(v)[0]); body = Object.values(v)[0]; }
+  if (Array.isArray(body)) body = { item: body };
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + node(root, body, 0);
+}
+async function readWorkbook(file, ext) {
+  await lib("xlsx");
+  if (ext === "csv" || ext === "tsv") return XLSX.read(await file.text(), { type: "string", FS: ext === "tsv" ? "\t" : undefined });
+  return XLSX.read(await file.arrayBuffer(), { type: "array" });
+}
+function workbookToValue(wb) {
+  const sheets = {};
+  for (const n of wb.SheetNames) sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: "" });
+  return wb.SheetNames.length === 1 ? sheets[wb.SheetNames[0]] : sheets;
+}
+function valueToWorkbook(v) {
+  const wb = XLSX.utils.book_new();
+  const cell = c => (c !== null && typeof c === "object") ? JSON.stringify(c) : c;
+  const sheetOf = arr => {
+    if (!Array.isArray(arr)) arr = [arr];
+    if (arr.every(r => r && typeof r === "object" && !Array.isArray(r)))
+      return XLSX.utils.json_to_sheet(arr.map(r => Object.fromEntries(Object.entries(r).map(([k, c]) => [k, cell(c)]))));
+    return XLSX.utils.aoa_to_sheet(arr.map(r => Array.isArray(r) ? r.map(cell) : [cell(r)]));
+  };
+  if (Array.isArray(v)) XLSX.utils.book_append_sheet(wb, sheetOf(v), "Sheet1");
+  else if (v && typeof v === "object") {
+    const entries = Object.entries(v);
+    // unwrap a single wrapper key like {"root": {...}}
+    if (entries.length === 1 && entries[0][1] && typeof entries[0][1] === "object" && !Array.isArray(entries[0][1])) return valueToWorkbook(entries[0][1]);
+    const arrays = entries.filter(([, x]) => Array.isArray(x));
+    if (arrays.length) arrays.forEach(([k, x]) => XLSX.utils.book_append_sheet(wb, sheetOf(x), String(k).replace(/[\\/?*[\]:]/g, "_").slice(0, 31) || "Sheet"));
+    else XLSX.utils.book_append_sheet(wb, sheetOf([v]), "Sheet1");
+  } else XLSX.utils.book_append_sheet(wb, sheetOf([[v]]), "Sheet1");
+  return wb;
+}
+async function convertTable(file, from, to) {
+  await lib("xlsx");
+  let wb = null, value;
+  if (FAMILY[from] === "sheet") { wb = await readWorkbook(file, from); value = workbookToValue(wb); }
+  else {
+    const txt = await file.text();
+    if (from === "json") value = JSON.parse(txt);
+    else if (from === "yaml") { await lib("yaml"); value = jsyaml.load(txt); }
+    else value = xmlToObj(txt);
+  }
+  if (to === "json") return textBlob(JSON.stringify(value, null, 2), "json");
+  if (to === "yaml") { await lib("yaml"); return textBlob(jsyaml.dump(value, { lineWidth: 120 }), "yaml"); }
+  if (to === "xml") return textBlob(objToXml(Array.isArray(value) ? { rows: { row: value } } : value), "xml");
+  wb = wb || valueToWorkbook(value);
+  const first = wb.Sheets[wb.SheetNames[0]];
+  if (to === "csv") return textBlob("﻿" + XLSX.utils.sheet_to_csv(first), "csv");
+  if (to === "tsv") return textBlob("﻿" + XLSX.utils.sheet_to_csv(first, { FS: "\t" }), "tsv");
+  if (to === "html") {
+    const parts = wb.SheetNames.map(n => `<h2>${esc(n)}</h2>` + XLSX.utils.sheet_to_html(wb.Sheets[n], { header: "", footer: "" }));
+    return textBlob(htmlPage(parts.join("\n"), "Spreadsheet", "table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}"), "html");
+  }
+  return new Blob([XLSX.write(wb, { bookType: to, type: "array" })], { type: MIME[to] });
+}
+
+/* ---------- Documents ---------- */
+function htmlPage(body, title = "Document", css = "") {
+  return `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:system-ui,sans-serif;max-width:800px;margin:40px auto;padding:0 16px;line-height:1.6}${css}</style></head><body>\n${body}\n</body></html>`;
+}
+function textToHTML(t) {
+  return t.replace(/\r\n?/g, "\n").split(/\n{2,}/).filter(p => p.trim()).map(p => "<p>" + esc(p.trim()).replace(/\n/g, "<br>") + "</p>").join("\n");
+}
+async function pdfOpen(file) {
+  await lib("pdfjs");
+  if (!pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = await toBlobURL(PDF_WORKER, "text/javascript");
+  return pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+}
+async function pdfText(file, onProg) {
+  const pdf = await pdfOpen(file), pages = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const tc = await (await pdf.getPage(i)).getTextContent();
+    let s = "";
+    for (const it of tc.items) { s += it.str; if (it.hasEOL) s += "\n"; }
+    pages.push(s.trim());
+    onProg(i / pdf.numPages);
+  }
+  return pages.join("\n\n");
+}
+async function pdfToImages(file, to, name, onProg) {
+  const pdf = await pdfOpen(file), out = [];
+  const type = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" }[to];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i), vp = page.getViewport({ scale: settings().pdfScale });
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    out.push({ name: `${name}-page${String(i).padStart(3, "0")}.${to}`, blob: await canvasBlob(c, type, settings().quality) });
+    onProg(i / pdf.numPages);
+  }
+  if (out.length === 1) return out[0].blob;
+  return zipFiles(out);
+}
+async function docToHTML(file, from, onProg) {
+  if (from === "html") return await file.text();
+  if (from === "txt") return textToHTML(await file.text());
+  if (from === "md") { await lib("marked"); return marked.parse(await file.text()); }
+  if (from === "pdf") return textToHTML(await pdfText(file, onProg));
+  if (from === "docx") { await lib("mammoth"); return (await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value; }
+  throw new Error("Unsupported document");
+}
+/* Turn HTML into a flat list of blocks with formatted runs (used for PDF, DOCX, TXT output). */
+function htmlBlocks(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html"), out = [];
+  const SKIP = /^(SCRIPT|STYLE|HEAD|TEMPLATE|NOSCRIPT|SVG|IFRAME|CANVAS|BUTTON|INPUT|SELECT|TEXTAREA)$/;
+  const LEAF = /^(P|H[1-6]|PRE|BLOCKQUOTE|DT|DD|FIGCAPTION|ADDRESS)$/;
+  const BOX = /^(DIV|SECTION|ARTICLE|HEADER|FOOTER|UL|OL|TABLE|TBODY|THEAD|TFOOT|MAIN|NAV|ASIDE|FIGURE|DL|BODY|FORM|CENTER|HR|DETAILS|SUMMARY|LI|TR)$/;
+  const runsOf = (n, pre, f = {}) => {
+    if (n.nodeType === 3) { const t = pre ? n.textContent : n.textContent.replace(/\s+/g, " "); return t ? [{ text: t, b: f.b, i: f.i, code: f.code }] : []; }
+    if (n.nodeType !== 1 || SKIP.test(n.tagName) || /^(UL|OL)$/.test(n.tagName)) return [];
+    const t = n.tagName;
+    if (t === "BR") return [{ text: "\n" }];
+    if (t === "IMG") return n.alt ? [{ text: "[" + n.alt + "]", i: true }] : [];
+    const g = { b: f.b || /^(B|STRONG|TH)$/.test(t), i: f.i || /^(I|EM|CITE)$/.test(t), code: f.code || /^(CODE|KBD|SAMP)$/.test(t) };
+    return [...n.childNodes].flatMap(c => runsOf(c, pre || t === "PRE", g));
+  };
+  const clean = runs => {
+    runs = runs.filter(r => r.text);
+    if (runs.length) { runs[0] = { ...runs[0], text: runs[0].text.replace(/^[ \t]+/, "") }; const l = runs.length - 1; runs[l] = { ...runs[l], text: runs[l].text.replace(/\s+$/, "") }; }
+    return runs;
+  };
+  const push = (type, runs, level) => { runs = clean(runs); if (runs.map(r => r.text).join("").trim()) out.push({ type, runs, level, text: runs.map(r => r.text).join("") }); };
+  const walk = (el, level = -1) => {
+    let inline = [];
+    const flush = () => { const r = inline.flatMap(n => runsOf(n, false)); inline = []; push("p", r); };
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) { inline.push(n); continue; }
+      if (n.nodeType !== 1) continue;
+      const t = n.tagName;
+      if (SKIP.test(t)) continue;
+      if (LEAF.test(t)) { flush(); push(/^H[1-6]$/.test(t) ? t.toLowerCase() : t === "PRE" ? "pre" : "p", runsOf(n, t === "PRE")); }
+      else if (t === "LI") { flush(); push("li", runsOf(n, false), Math.max(0, level)); [...n.children].filter(c => /^(UL|OL)$/.test(c.tagName)).forEach(c => walk(c, level + 1)); }
+      else if (t === "TR") { flush(); const cells = [...n.children].map(c => clean(runsOf(c, false))); const r = []; cells.forEach((c, i) => { if (i) r.push({ text: "  |  " }); r.push(...c); }); push("p", r); }
+      else if (/^(UL|OL)$/.test(t)) { flush(); walk(n, level + 1); }
+      else if (BOX.test(t)) { flush(); walk(n, level); }
+      else inline.push(n);
+    }
+    flush();
+  };
+  walk(doc.body);
+  return out;
+}
+function blocksToText(blocks) {
+  return blocks.map(b => b.type === "li" ? "  ".repeat(b.level || 0) + "• " + b.text : /^h[12]$/.test(b.type) ? b.text.toUpperCase() : b.text).join("\n\n") + "\n";
+}
+async function blocksToPDF(blocks) {
+  await lib("jspdf");
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  const M = 56, W = doc.internal.pageSize.getWidth() - 2 * M, H = doc.internal.pageSize.getHeight();
+  let y = M;
+  const sizes = { h1: 22, h2: 18, h3: 15, h4: 13, h5: 12, h6: 11 };
+  for (const b of blocks) {
+    const size = sizes[b.type] || (b.type === "pre" ? 9.5 : 11);
+    const indent = b.type === "li" ? 16 + 16 * (b.level || 0) : 0;
+    doc.setFont(b.type === "pre" ? "courier" : "helvetica", sizes[b.type] ? "bold" : "normal");
+    doc.setFontSize(size);
+    const lh = size * 1.4;
+    if (sizes[b.type]) y += 6;
+    const lines = b.text.split("\n").flatMap(l => doc.splitTextToSize(l || " ", W - indent));
+    lines.forEach((ln, i) => {
+      if (y + lh > H - M) { doc.addPage(); y = M; }
+      if (b.type === "li" && i === 0) doc.text("•", M + indent - 11, y + size);
+      doc.text(ln, M + indent, y + size);
+      y += lh;
+    });
+    y += b.type === "li" ? 2 : 8;
+  }
+  return doc.output("blob");
+}
+async function blocksToDOCX(blocks) {
+  await lib("docx");
+  const D = window.docx;
+  const paras = blocks.map(b => {
+    const children = b.runs.flatMap(r => r.text.split("\n").map((s, i) => new D.TextRun({
+      text: s, bold: !!r.b, italics: !!r.i, break: i > 0 ? 1 : undefined,
+      font: (r.code || b.type === "pre") ? "Courier New" : undefined,
+    })));
+    const opt = { children, spacing: { after: b.type === "li" ? 60 : 160 } };
+    if (/^h[1-6]$/.test(b.type)) opt.heading = D.HeadingLevel["HEADING_" + b.type[1]];
+    if (b.type === "li") opt.bullet = { level: Math.min(b.level || 0, 8) };
+    return new D.Paragraph(opt);
+  });
+  return D.Packer.toBlob(new D.Document({ sections: [{ children: paras.length ? paras : [new D.Paragraph("")] }] }));
+}
+async function convertDoc(file, from, to, name, onProg) {
+  if (from === "pdf" && ["png", "jpg", "webp"].includes(to)) return pdfToImages(file, to, name, onProg);
+  if (from === "pdf" && to === "txt") return textBlob(await pdfText(file, onProg), "txt");
+  const html = await docToHTML(file, from, onProg);
+  if (to === "html") return textBlob(from === "html" ? html : htmlPage(html, name), "html");
+  if (to === "md") {
+    await lib("turndown");
+    const td = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
+    td.remove(["script", "style"]);
+    return textBlob(td.turndown(html), "md");
+  }
+  const blocks = htmlBlocks(html);
+  if (to === "txt") return textBlob(blocksToText(blocks), "txt");
+  if (to === "pdf") return blocksToPDF(blocks);
+  if (to === "docx") return blocksToDOCX(blocks);
+  throw new Error("Unsupported document target");
+}
+
+/* ---------- Generic ---------- */
+async function zipFiles(files) {
+  await lib("jszip");
+  const z = new JSZip();
+  files.forEach(f => z.file(f.name, f.blob));
+  return z.generateAsync({ type: "blob", compression: "DEFLATE" });
+}
+function toBase64(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(textBlob(String(r.result).split(",")[1] || "", "txt")); r.onerror = rej; r.readAsDataURL(file); });
+}
+
+/* ---------- Dispatcher ---------- */
+async function convert(file, from, to, onProg, onStatus) {
+  const name = baseName(file.name);
+  if (to === "zip") return zipFiles([{ name: file.name, blob: file }]);
+  if (to === "base64") return toBase64(file);
+  const fam = FAMILY[from];
+  const useFF = fam === "audio" || fam === "video" || (from === "gif" && (to === "mp4" || to === "webm"));
+  if (useFF) {
+    const d = await runFFmpeg(file, from, to, ffArgs(to), onProg, onStatus);
+    return new Blob([d], { type: MIME[to] || "application/octet-stream" });
+  }
+  if (fam === "image") return encodeCanvas(await decodeImage(file, from, onStatus), to, onStatus);
+  if (fam === "sheet" || fam === "data") return convertTable(file, from, to);
+  if (fam === "doc") return convertDoc(file, from, to, name, onProg);
+  throw new Error("No converter for ." + from);
+}
+function outName(file, to, blob) {
+  if (to === "base64") return file.name + ".b64.txt";
+  if (to === "zip") return baseName(file.name) + ".zip";
+  if (blob && blob.type === "application/zip" && to !== "zip") return baseName(file.name) + "-" + to + ".zip";
+  return baseName(file.name) + "." + to;
+}
+
+/* ---------- UI ---------- */
+let items = [], uid = 0;
+function addFiles(list) {
+  for (const f of list) {
+    const ext = extOf(f), targets = targetsFor(ext);
+    items.push({ id: ++uid, file: f, ext, targets, to: targets[0], status: "idle", msg: "", blob: null, name: "" });
+  }
+  render();
+}
+function optionsHTML(targets, sel) {
+  const groups = { "Image": [], "Video": [], "Audio": [], "Document": [], "Data / Sheet": [], "Other": [] };
+  for (const t of targets) {
+    const g = GENERIC.includes(t) ? "Other" : t === "gif" || FAMILY[t] === "image" ? "Image" : FAMILY[t] === "video" ? "Video" : FAMILY[t] === "audio" ? "Audio" : FAMILY[t] === "doc" ? "Document" : "Data / Sheet";
+    groups[g].push(t);
+  }
+  return Object.entries(groups).filter(([, a]) => a.length).map(([g, a]) =>
+    `<optgroup label="${g}">` + a.map(t => `<option value="${t}"${t === sel ? " selected" : ""}>${LABEL[t] || t.toUpperCase()}</option>`).join("") + "</optgroup>").join("");
+}
+function render() {
+  const list = $("list");
+  $("bar").classList.toggle("hidden", !items.length);
+  $("count").textContent = items.length + (items.length === 1 ? " file" : " files");
+  $("zipAll").disabled = !items.some(i => i.blob);
+  const all = [...new Set(items.flatMap(i => i.targets))];
+  $("setAll").innerHTML = `<option value="">Set all to…</option>` + optionsHTML(all, "");
+  list.innerHTML = items.map(it => {
+    const fam = FAMILY[it.ext] || "other";
+    const busy = it.status === "busy";
+    let meta = `${fmtSize(it.file.size)}${FAMILY[it.ext] ? "" : " · this format can only be zipped or Base64-encoded"}`, cls = "meta";
+    if (busy) meta = it.msg || "Converting…";
+    if (it.status === "done") { meta = `Done → ${it.name} (${fmtSize(it.blob.size)})`; cls += " ok"; }
+    if (it.status === "error") { meta = it.msg; cls += " err"; }
+    return `<div class="item" data-id="${it.id}">
+      <div class="badge b-${fam}">${esc(it.ext || "?").slice(0, 5)}</div>
+      <div style="min-width:0"><div class="name" title="${esc(it.file.name)}">${esc(it.file.name)}</div><div class="${cls}">${esc(meta)}</div></div>
+      <div class="act">
+        <span style="color:var(--mut)">→</span>
+        <select data-act="to" ${busy ? "disabled" : ""}>${optionsHTML(it.targets, it.to)}</select>
+        ${it.status === "done" ? `<button class="btn pri" data-act="dl">Download</button>` : `<button class="btn ${busy ? "" : "pri"}" data-act="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : "Convert"}</button>`}
+        <button class="x" data-act="rm" title="Remove" ${busy ? "disabled" : ""}>×</button>
+      </div>
+      <div class="prog ${busy && it.prog == null ? "ind" : ""}" style="width:${busy && it.prog != null ? Math.round(it.prog * 100) : 0}%"></div>
+    </div>`;
+  }).join("");
+}
+function updateRow(it) {
+  const el = document.querySelector(`.item[data-id="${it.id}"]`);
+  if (!el) return;
+  const m = el.querySelector(".meta"); if (m && it.msg) m.textContent = it.msg;
+  const p = el.querySelector(".prog");
+  if (p && it.prog != null) { p.classList.remove("ind"); p.style.width = Math.round(it.prog * 100) + "%"; }
+}
+async function run(it) {
+  if (it.status === "busy") return;
+  it.status = "busy"; it.msg = "Converting…"; it.prog = null; it.blob = null;
+  render();
+  try {
+    const blob = await convert(it.file, it.ext, it.to,
+      p => { it.prog = p; updateRow(it); },
+      s => { it.msg = s; updateRow(it); });
+    it.blob = blob; it.name = outName(it.file, it.to, blob); it.status = "done";
+  } catch (e) {
+    console.error(e);
+    it.status = "error"; it.msg = "Error: " + (e && e.message ? e.message : e);
+  }
+  render();
+}
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+$("list").addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b || b.tagName === "SELECT") return;
+  const it = items.find(i => i.id == b.closest(".item").dataset.id); if (!it) return;
+  if (b.dataset.act === "go") run(it);
+  if (b.dataset.act === "dl") download(it.blob, it.name);
+  if (b.dataset.act === "rm") { items = items.filter(i => i !== it); render(); }
+});
+$("list").addEventListener("change", e => {
+  if (e.target.dataset.act !== "to") return;
+  const it = items.find(i => i.id == e.target.closest(".item").dataset.id);
+  it.to = e.target.value; it.status = "idle"; it.blob = null; render();
+});
+$("setAll").addEventListener("change", e => {
+  const v = e.target.value; if (!v) return;
+  items.forEach(i => { if (i.targets.includes(v) && i.status !== "busy") { i.to = v; i.status = "idle"; i.blob = null; } });
+  render();
+});
+$("convAll").addEventListener("click", async () => {
+  // Non-FFmpeg jobs can run together; FFmpeg jobs queue themselves.
+  await Promise.all(items.filter(i => i.status !== "done" && i.status !== "busy").map(run));
+});
+$("zipAll").addEventListener("click", async () => {
+  const done = items.filter(i => i.blob), used = {};
+  const files = done.map(i => { let n = i.name; if (used[n]) n = baseName(n) + "-" + (++used[n]) + n.slice(baseName(n).length); else used[n] = 1; return { name: n, blob: i.blob }; });
+  download(await zipFiles(files), "converted.zip");
+});
+$("clear").addEventListener("click", () => { items = items.filter(i => i.status === "busy"); render(); });
+$("quality").addEventListener("input", e => $("qv").textContent = e.target.value + "%");
+
+const drop = $("drop"), picker = $("picker");
+drop.addEventListener("click", () => picker.click());
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.click(); } });
+picker.addEventListener("change", () => { addFiles(picker.files); picker.value = ""; });
+["dragenter", "dragover"].forEach(ev => window.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => window.addEventListener(ev, e => { e.preventDefault(); if (ev === "drop" || !e.relatedTarget) drop.classList.remove("over"); }));
+window.addEventListener("drop", e => { if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+window.addEventListener("paste", e => {
+  const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+  if (files.length) addFiles(files.map((f, i) => f.name && f.name !== "image.png" ? f : new File([f], `pasted-${Date.now()}-${i}.${MIME_TO_EXT[f.type] || "png"}`, { type: f.type })));
+});
+render();
+</script>
+</body>
+</html>
