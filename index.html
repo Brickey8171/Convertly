@@ -57,6 +57,21 @@
   footer{margin-top:34px;color:var(--mut);font-size:13px}
   footer p{margin:6px 0}
   .hidden{display:none!important}
+  .link-panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+  .link-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+  .pill{font-size:12px;padding:3px 10px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);color:var(--mut);cursor:pointer}
+  .pill.ok{color:var(--ok);border-color:#5fd39a55}.pill.bad{color:var(--err);border-color:#ff617055}
+  .link-row{display:flex;gap:8px;flex-wrap:wrap}
+  .link-row input[type=url]{flex:1;min-width:220px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;outline:none}
+  .link-row input[type=url]:focus{border-color:var(--acc)}
+  .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg input{display:none}
+  .seg span{display:block;padding:8px 14px;cursor:pointer;color:var(--mut);font-weight:600}
+  .seg input:checked+span{background:var(--acc);color:#1a0f08}
+  .link-note{font-size:12.5px;color:var(--mut);margin-top:8px}
+  .link-note.err{color:var(--err)}
+  .link-note a{color:var(--acc2)}
+  .thumb{width:46px;height:46px;border-radius:10px;object-fit:cover;background:var(--panel2);border:1px solid var(--line)}
   @media (max-width:600px){
     .item{grid-template-columns:auto 1fr}
     .act{grid-column:1/-1;justify-content:flex-end;flex-wrap:wrap}
@@ -70,6 +85,25 @@
     <h1>Convertly</h1>
   </header>
   <p class="sub">Convert images, audio, video, documents and spreadsheets. Everything happens in your browser, so your files never leave your device.</p>
+
+  <div class="link-panel">
+    <div class="link-head">
+      <b>From a link</b>
+      <span class="pill" id="srvPill" title="Click to check the download server">Server: click to check</span>
+    </div>
+    <form class="link-row" id="linkForm">
+      <input type="url" id="linkUrl" placeholder="Paste a YouTube link (or another video site)…" autocomplete="off" required>
+      <div class="seg" role="radiogroup" aria-label="Format">
+        <label><input type="radio" name="lfmt" value="mp3" checked><span>MP3</span></label>
+        <label><input type="radio" name="lfmt" value="mp4"><span>MP4</span></label>
+      </div>
+      <select id="linkQuality" title="Video quality" disabled>
+        <option value="best">Best</option><option value="1080">1080p</option><option value="720" selected>720p</option><option value="480">480p</option><option value="360">360p</option>
+      </select>
+      <button class="btn pri" id="linkGo" type="submit">Get</button>
+    </form>
+    <div class="link-note" id="linkNote">Links are fetched by your own Convertly server, set it in Settings. <a href="https://github.com/Brickey8171/Convertly#download-server" target="_blank" rel="noopener">How to run it</a>. Only download videos you have the right to save.</div>
+  </div>
 
   <div class="drop" id="drop" tabindex="0">
     <b>Drop files here or click to choose</b>
@@ -95,6 +129,12 @@
       </label>
       <label>PDF page render scale
         <input type="number" id="pdfscale" min="0.5" max="4" step="0.5" value="2">
+      </label>
+      <label>Download server URL
+        <input type="url" id="srvUrl" placeholder="http://localhost:8000" style="width:240px">
+      </label>
+      <label>Server API key (if set)
+        <input type="password" id="srvKey" placeholder="optional" style="width:160px" autocomplete="off">
       </label>
     </div>
   </details>
@@ -676,17 +716,19 @@ function render() {
   list.innerHTML = items.map(it => {
     const fam = FAMILY[it.ext] || "other";
     const busy = it.status === "busy";
-    let meta = `${fmtSize(it.file.size)}${FAMILY[it.ext] ? "" : " · this format can only be zipped or Base64-encoded"}`, cls = "meta";
+    const title = it.file ? it.file.name : (it.title || it.url);
+    let meta = it.file ? `${fmtSize(it.file.size)}${FAMILY[it.ext] ? "" : " · this format can only be zipped or Base64-encoded"}` : it.url, cls = "meta";
     if (busy) meta = it.msg || "Converting…";
-    if (it.status === "done") { meta = `Done → ${it.name} (${fmtSize(it.blob.size)})`; cls += " ok"; }
+    if (it.status === "done") { meta = it.fetched ? `Downloaded (${fmtSize(it.blob.size)}) · pick another format to convert it further` : `Done → ${it.name} (${fmtSize(it.blob.size)})`; cls += " ok"; }
     if (it.status === "error") { meta = it.msg; cls += " err"; }
+    const badge = it.thumb ? `<img class="thumb" src="${esc(it.thumb)}" alt="" referrerpolicy="no-referrer">` : `<div class="badge b-${fam}">${esc(it.ext || "?").slice(0, 5)}</div>`;
+    const canPick = it.file && it.targets.length;
     return `<div class="item" data-id="${it.id}">
-      <div class="badge b-${fam}">${esc(it.ext || "?").slice(0, 5)}</div>
-      <div style="min-width:0"><div class="name" title="${esc(it.file.name)}">${esc(it.file.name)}</div><div class="${cls}">${esc(meta)}</div></div>
+      ${badge}
+      <div style="min-width:0"><div class="name" title="${esc(title)}">${esc(title)}</div><div class="${cls}">${esc(meta)}</div></div>
       <div class="act">
-        <span style="color:var(--mut)">→</span>
-        <select data-act="to" ${busy ? "disabled" : ""}>${optionsHTML(it.targets, it.to)}</select>
-        ${it.status === "done" ? `<button class="btn pri" data-act="dl">Download</button>` : `<button class="btn ${busy ? "" : "pri"}" data-act="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : "Convert"}</button>`}
+        ${canPick ? `<span style="color:var(--mut)">→</span><select data-act="to" ${busy ? "disabled" : ""}>${(it.fetched && it.status === "done" ? `<option value="${it.ext}" selected>${it.ext.toUpperCase()}</option>` : "") + optionsHTML(it.targets, it.fetched && it.status === "done" ? "" : it.to)}</select>` : ""}
+        ${it.status === "done" ? `<button class="btn pri" data-act="dl">Download</button>` : it.url && !it.file ? (busy ? `<button class="btn" disabled>Working…</button>` : `<button class="btn pri" data-act="retry">Retry</button>`) : `<button class="btn ${busy ? "" : "pri"}" data-act="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : "Convert"}</button>`}
         <button class="x" data-act="rm" title="Remove" ${busy ? "disabled" : ""}>×</button>
       </div>
       <div class="prog ${busy && it.prog == null ? "ind" : ""}" style="width:${busy && it.prog != null ? Math.round(it.prog * 100) : 0}%"></div>
@@ -701,7 +743,8 @@ function updateRow(it) {
   if (p && it.prog != null) { p.classList.remove("ind"); p.style.width = Math.round(it.prog * 100) + "%"; }
 }
 async function run(it) {
-  if (it.status === "busy") return;
+  if (it.status === "busy" || !it.file) return;
+  it.fetched = false;
   it.status = "busy"; it.msg = "Converting…"; it.prog = null; it.blob = null;
   render();
   try {
@@ -728,11 +771,13 @@ $("list").addEventListener("click", e => {
   if (b.dataset.act === "go") run(it);
   if (b.dataset.act === "dl") download(it.blob, it.name);
   if (b.dataset.act === "rm") { items = items.filter(i => i !== it); render(); }
+  if (b.dataset.act === "retry") fetchLink(it);
 });
 $("list").addEventListener("change", e => {
   if (e.target.dataset.act !== "to") return;
   const it = items.find(i => i.id == e.target.closest(".item").dataset.id);
-  it.to = e.target.value; it.status = "idle"; it.blob = null; render();
+  if (it.fetched && e.target.value === it.ext) return;
+  it.to = e.target.value; it.status = "idle"; it.blob = null; it.fetched = false; render();
 });
 $("setAll").addEventListener("change", e => {
   const v = e.target.value; if (!v) return;
@@ -762,6 +807,129 @@ window.addEventListener("paste", e => {
   const files = [...(e.clipboardData ? e.clipboardData.files : [])];
   if (files.length) addFiles(files.map((f, i) => f.name && f.name !== "image.png" ? f : new File([f], `pasted-${Date.now()}-${i}.${MIME_TO_EXT[f.type] || "png"}`, { type: f.type })));
 });
+/* ---------- From a link (talks to the Convertly download server) ---------- */
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+};
+const srvBase = () => ($("srvUrl").value.trim() || "http://localhost:8000").replace(/\/+$/, "");
+const srvHeaders = (json) => {
+  const h = {};
+  if (json) h["Content-Type"] = "application/json";
+  const k = $("srvKey").value.trim(); if (k) h["X-API-Key"] = k;
+  return h;
+};
+async function api(path, opts = {}) {
+  let res;
+  try { res = await fetch(srvBase() + path, { ...opts, headers: srvHeaders(!!opts.body) }); }
+  catch { throw new Error(`Can't reach the download server at ${srvBase()}. Is it running? (Settings → Download server URL)`); }
+  if (!res.ok) {
+    let msg = "Server error " + res.status;
+    try { msg = (await res.json()).error || msg; } catch {}
+    throw new Error(msg);
+  }
+  return res;
+}
+let srvOK = null;
+async function checkServer() {
+  const pill = $("srvPill");
+  pill.className = "pill"; pill.textContent = "Server: checking…";
+  try {
+    const h = await (await api("/api/health")).json();
+    srvOK = true;
+    pill.className = "pill ok";
+    pill.textContent = "Server: connected" + (h.js_runtime ? "" : " (no JS runtime)");
+    pill.title = `yt-dlp ${h.yt_dlp} · ffmpeg ${h.ffmpeg ? "ok" : "missing"} · JS runtime ${h.js_runtime ? "ok" : "missing"}`;
+  } catch (e) {
+    srvOK = false;
+    pill.className = "pill bad"; pill.textContent = "Server: offline"; pill.title = e.message;
+  }
+  return srvOK;
+}
+function linkNote(msg, isErr) {
+  const n = $("linkNote");
+  if (!n.dataset.orig) n.dataset.orig = n.innerHTML;
+  if (msg == null) { n.innerHTML = n.dataset.orig; n.classList.remove("err"); return; }
+  n.textContent = msg; n.classList.toggle("err", !!isErr);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function readWithProgress(res, onProg) {
+  const total = +res.headers.get("Content-Length") || 0;
+  if (!res.body || !total) return res.blob();
+  const reader = res.body.getReader(), chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length; onProg(got / total);
+  }
+  return new Blob(chunks, { type: res.headers.get("Content-Type") || "" });
+}
+async function fetchLink(it) {
+  it.status = "busy"; it.msg = "Contacting server…"; it.prog = null; it.blob = null; it.file = null;
+  render();
+  const set = (msg, prog) => { it.msg = msg; it.prog = prog; updateRow(it); };
+  try {
+    // Show the title/thumbnail early (best effort)
+    api("/api/info", { method: "POST", body: JSON.stringify({ url: it.url }) })
+      .then(r => r.json()).then(i => { if (it.status === "busy") { it.title = i.title || it.title; it.thumb = i.thumbnail || null; render(); } })
+      .catch(() => {});
+    const { id } = await (await api("/api/jobs", { method: "POST", body: JSON.stringify({ url: it.url, format: it.ext, quality: it.quality }) })).json();
+    for (;;) {
+      await sleep(900);
+      const j = await (await api("/api/jobs/" + id)).json();
+      if (j.title && !it.title) { it.title = j.title; render(); }
+      if (j.status === "error") throw new Error(j.message || "Download failed");
+      if (j.status === "done") break;
+      set(j.message || "Working…", j.status === "downloading" && j.progress > 0 ? j.progress : null);
+    }
+    set("Transferring file…", 0);
+    const res = await api(`/api/jobs/${id}/file`);
+    const blob = await readWithProgress(res, p => set("Transferring file…", p));
+    const name = decodeURIComponent(res.headers.get("X-Filename") || "") || ((it.title || "download") + "." + it.ext);
+    it.file = new File([blob], name, { type: blob.type || MIME[it.ext] });
+    it.targets = targetsFor(it.ext); it.to = it.ext;
+    it.blob = it.file; it.name = name; it.status = "done"; it.fetched = true;
+    render();
+    download(it.blob, it.name);
+  } catch (e) {
+    it.status = "error"; it.msg = "Error: " + e.message;
+    render();
+  }
+}
+$("linkForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const url = $("linkUrl").value.trim();
+  if (!/^https?:\/\//i.test(url)) { linkNote("Please paste a full link starting with https://", true); return; }
+  if (/(^|\.)(spotify\.com|spotify\.link)\b/i.test(new URL(url).hostname)) {
+    linkNote("Spotify links aren't supported: Spotify's audio is DRM-protected and can't be downloaded.", true);
+    return;
+  }
+  linkNote(null);
+  const fmt = document.querySelector('input[name="lfmt"]:checked').value;
+  if (srvOK !== true && !(await checkServer())) {
+    linkNote(`Can't reach the download server at ${srvBase()}. Start it (see “How to run it”) or set its URL in Settings.`, true);
+    return;
+  }
+  const it = { id: ++uid, url, ext: fmt, quality: $("linkQuality").value, title: "", file: null, targets: [], status: "busy" };
+  items.unshift(it);
+  $("linkUrl").value = "";
+  fetchLink(it);
+});
+document.querySelectorAll('input[name="lfmt"]').forEach(r => r.addEventListener("change", () => {
+  $("linkQuality").disabled = document.querySelector('input[name="lfmt"]:checked').value !== "mp4";
+}));
+$("srvPill").addEventListener("click", checkServer);
+$("srvUrl").value = store.get("convertly.server") || "";
+$("srvKey").value = store.get("convertly.key") || "";
+$("srvUrl").addEventListener("change", () => { store.set("convertly.server", $("srvUrl").value.trim()); srvOK = null; checkServer(); });
+$("srvKey").addEventListener("change", () => { store.set("convertly.key", $("srvKey").value.trim()); srvOK = null; checkServer(); });
+// Allow ?server=https://my-server.example to preconfigure the server for friends
+const qsServer = new URLSearchParams(location.search).get("server");
+if (qsServer) { $("srvUrl").value = qsServer; store.set("convertly.server", qsServer); }
+// Only ping the server automatically if one was configured; otherwise wait until it is used.
+if ($("srvUrl").value.trim()) checkServer();
+
 render();
 </script>
 </body>

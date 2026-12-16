@@ -1,0 +1,17 @@
+# One-click deploy of the download server on Render (https://render.com).
+# Dashboard → New → Blueprint → pick this repo.
+services:
+  - type: web
+    name: convertly-server
+    runtime: docker
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /api/health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://brickey8171.github.io
+      - key: API_KEY
+        generateValue: true
+      - key: MAX_DURATION
+        value: "3600"
