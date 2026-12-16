@@ -73,6 +73,22 @@
   .link-note a{color:var(--acc2)}
   #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#2b2530;border:1px solid var(--line);color:var(--text);padding:10px 16px;border-radius:12px;opacity:0;transition:.25s;pointer-events:none;z-index:9;max-width:90vw;font-size:14px}
   #toast.show{opacity:1;transform:translate(-50%,0)}
+  .pv-back{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+  .pv{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);width:min(900px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
+  .pv-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .pv-head .t{flex:1;min-width:0}
+  .pv-body{flex:1;overflow:auto;padding:14px;min-height:120px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}
+  .pv-body img,.pv-body video{max-width:100%;max-height:70vh;border-radius:8px;background:repeating-conic-gradient(#2a252e 0 25%,#1f1b23 0 50%) 0 0/20px 20px}
+  .pv-body audio{width:100%;margin:30px 0}
+  .pv-body iframe{width:100%;height:70vh;border:0;border-radius:8px;background:#fff}
+  .pv-body pre{width:100%;margin:0;white-space:pre-wrap;word-break:break-word;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);padding:12px;border-radius:8px}
+  .pv-doc{width:100%;background:#fff;color:#111;border-radius:8px;padding:18px 22px;line-height:1.6}
+  .pv-doc table{border-collapse:collapse;font-size:13px}.pv-doc td,.pv-doc th{border:1px solid #ccc;padding:3px 7px}
+  .pv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;width:100%}
+  .pv-grid figure{margin:0;font-size:12px;color:var(--mut);text-align:center}
+  .pv-grid img{width:100%;max-height:none}
+  .pv-list{width:100%;font-size:14px}.pv-list div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+  .pv-note{color:var(--mut);font-size:13px;text-align:center;margin:20px 0}
   .thumb{width:46px;height:46px;border-radius:10px;object-fit:cover;background:var(--panel2);border:1px solid var(--line)}
   @media (max-width:600px){
     .item{grid-template-columns:auto 1fr}
@@ -731,7 +747,7 @@ function render() {
       <div style="min-width:0"><div class="name" title="${esc(title)}">${esc(title)}</div><div class="${cls}">${esc(meta)}</div></div>
       <div class="act">
         ${canPick ? `<span style="color:var(--mut)">→</span><select data-act="to" ${busy ? "disabled" : ""}>${(it.fetched && it.status === "done" ? `<option value="${it.ext}" selected>${it.ext.toUpperCase()}</option>` : "") + optionsHTML(it.targets, it.fetched && it.status === "done" ? "" : it.to)}</select>` : ""}
-        ${it.status === "done" && it.savedNative ? `<button class="btn" disabled>Saved ✓</button>` : it.status === "done" ? `<button class="btn pri" data-act="dl">Download</button>` : it.url && !it.file ? (busy ? `<button class="btn" disabled>Working…</button>` : `<button class="btn pri" data-act="retry">Retry</button>`) : `<button class="btn ${busy ? "" : "pri"}" data-act="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : "Convert"}</button>`}
+        ${it.status === "done" && it.savedNative ? `<button class="btn" disabled>Saved ✓</button>` : it.status === "done" ? `<button class="btn" data-act="pv">Preview</button><button class="btn pri" data-act="dl">Download</button>` : it.url && !it.file ? (busy ? `<button class="btn" disabled>Working…</button>` : `<button class="btn pri" data-act="retry">Retry</button>`) : `<button class="btn ${busy ? "" : "pri"}" data-act="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : "Convert"}</button>`}
         <button class="x" data-act="rm" title="Remove" ${busy ? "disabled" : ""}>×</button>
       </div>
       <div class="prog ${busy && it.prog == null ? "ind" : ""}" style="width:${busy && it.prog != null ? Math.round(it.prog * 100) : 0}%"></div>
@@ -776,6 +792,91 @@ async function androidSave(blob, name) {
   if (!where || where.startsWith("error")) throw new Error(where || "unknown error");
   toast("Saved to " + where);
 }
+/* ---------- Preview ---------- */
+let pvUrls = [];
+function closePreview() {
+  const m = $("pvModal"); if (m) m.remove();
+  pvUrls.forEach(u => URL.revokeObjectURL(u)); pvUrls = [];
+  document.removeEventListener("keydown", pvKey);
+}
+function pvKey(e) { if (e.key === "Escape") closePreview(); }
+const pvURL = b => { const u = URL.createObjectURL(b); pvUrls.push(u); return u; };
+const TEXT_EXT = ["txt", "md", "csv", "tsv", "json", "yaml", "xml", "html", "svg"];
+async function renderPreview(blob, name, body) {
+  const ext = (name.split(".").pop() || "").toLowerCase().replace(/^b64$/, "txt");
+  const type = blob.type || MIME[ext] || "";
+  const note = t => { body.innerHTML = `<div class="pv-note">${esc(t)}</div>`; };
+  const asText = async () => {
+    const MAX = 300 * 1024;
+    let t = await blob.slice(0, MAX).text();
+    if (blob.size > MAX) t += "\n\n… (preview shows the first 300 KB)";
+    return t;
+  };
+  if (ext === "pdf") {
+    body.innerHTML = `<iframe src="${pvURL(blob)}" title="PDF preview"></iframe><div class="pv-note">If the PDF doesn't show here, use Download to open it.</div>`;
+  } else if (["png", "jpg", "webp", "gif", "bmp", "ico", "svg", "avif", "tiff"].includes(ext) || type.startsWith("image/")) {
+    body.innerHTML = `<img src="${pvURL(blob)}" alt="">`;
+    const img = body.querySelector("img");
+    img.onload = () => { const n = document.createElement("div"); n.className = "pv-note"; n.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`; body.appendChild(n); };
+    img.onerror = () => note("Your browser can't display this image format, but the file is fine. Download it to open it.");
+  } else if (FAMILY[ext] === "video" || type.startsWith("video/")) {
+    body.innerHTML = `<video src="${pvURL(blob)}" controls playsinline></video>`;
+    body.querySelector("video").onerror = () => note("Your browser can't play this video format here, but the file is fine. Download it to play it in another app.");
+  } else if (FAMILY[ext] === "audio" || type.startsWith("audio/")) {
+    body.innerHTML = `<audio src="${pvURL(blob)}" controls></audio>`;
+    body.querySelector("audio").onerror = () => note("Your browser can't play this audio format here, but the file is fine.");
+  } else if (ext === "html") {
+    const f = document.createElement("iframe");
+    f.setAttribute("sandbox", ""); f.srcdoc = await asText(); body.innerHTML = ""; body.appendChild(f);
+  } else if (ext === "md") {
+    await lib("marked");
+    body.innerHTML = `<div class="pv-doc">${marked.parse(await asText())}</div>`;
+    body.querySelectorAll(".pv-doc script, .pv-doc iframe").forEach(n => n.remove());
+  } else if (ext === "docx") {
+    await lib("mammoth");
+    const r = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() });
+    body.innerHTML = `<div class="pv-doc">${r.value || "<em>(empty document)</em>"}</div>`;
+  } else if (["xlsx", "xls", "ods"].includes(ext)) {
+    await lib("xlsx");
+    const wb = XLSX.read(await blob.arrayBuffer(), { type: "array", sheetRows: 200 });
+    body.innerHTML = `<div class="pv-doc">` + wb.SheetNames.map(n => `<h3>${esc(n)}</h3>` + XLSX.utils.sheet_to_html(wb.Sheets[n], { header: "", footer: "" })).join("") + `<p style="color:#777;font-size:12px">Showing up to 200 rows per sheet.</p></div>`;
+    body.querySelectorAll(".pv-doc script").forEach(n => n.remove());
+  } else if (ext === "zip" || type === "application/zip") {
+    await lib("jszip");
+    const z = await JSZip.loadAsync(blob);
+    const files = Object.values(z.files).filter(f => !f.dir);
+    const imgs = files.filter(f => /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name));
+    if (imgs.length && imgs.length === files.length) {
+      const shown = imgs.slice(0, 60);
+      const parts = await Promise.all(shown.map(async f => `<figure><img src="${pvURL(await f.async("blob"))}" alt=""><figcaption>${esc(f.name)}</figcaption></figure>`));
+      body.innerHTML = `<div class="pv-grid">${parts.join("")}</div>` + (imgs.length > shown.length ? `<div class="pv-note">+${imgs.length - shown.length} more</div>` : "");
+    } else {
+      body.innerHTML = `<div class="pv-list">` + files.map(f => `<div><span>${esc(f.name)}</span><span style="color:var(--mut)">${fmtSize(f._data && f._data.uncompressedSize || 0)}</span></div>`).join("") + `</div>`;
+    }
+  } else if (TEXT_EXT.includes(ext) || type.startsWith("text/") || /json|xml|yaml/.test(type)) {
+    body.innerHTML = `<pre></pre>`; body.querySelector("pre").textContent = await asText();
+  } else {
+    note("No preview for this file type yet, but you can still download it.");
+  }
+}
+async function openPreview(it) {
+  closePreview();
+  const m = document.createElement("div");
+  m.className = "pv-back"; m.id = "pvModal";
+  m.innerHTML = `<div class="pv" role="dialog" aria-modal="true">
+    <div class="pv-head"><div class="t"><div class="name">${esc(it.name)}</div><div class="meta">${fmtSize(it.blob.size)}</div></div>
+    <button class="btn pri" data-pv="dl">Download</button><button class="x" data-pv="close" title="Close">×</button></div>
+    <div class="pv-body"><div class="pv-note">Loading preview…</div></div></div>`;
+  document.body.appendChild(m);
+  document.addEventListener("keydown", pvKey);
+  m.addEventListener("click", e => {
+    if (e.target === m || e.target.closest('[data-pv="close"]')) closePreview();
+    if (e.target.closest('[data-pv="dl"]')) download(it.blob, it.name);
+  });
+  try { await renderPreview(it.blob, it.name, m.querySelector(".pv-body")); }
+  catch (e) { console.error(e); m.querySelector(".pv-body").innerHTML = `<div class="pv-note">Couldn't preview this file (${esc(e.message || e)}). You can still download it.</div>`; }
+}
+
 function download(blob, name) {
   if (window.ConvertlyAndroid && window.ConvertlyAndroid.saveBegin) {
     toast("Saving…");
@@ -793,6 +894,7 @@ $("list").addEventListener("click", e => {
   const it = items.find(i => i.id == b.closest(".item").dataset.id); if (!it) return;
   if (b.dataset.act === "go") run(it);
   if (b.dataset.act === "dl") download(it.blob, it.name);
+  if (b.dataset.act === "pv") openPreview(it);
   if (b.dataset.act === "rm") { items = items.filter(i => i !== it); render(); }
   if (b.dataset.act === "retry") startLink(it);
 });
