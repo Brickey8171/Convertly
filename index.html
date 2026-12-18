@@ -64,6 +64,13 @@
   .link-row{display:flex;gap:8px;flex-wrap:wrap}
   .link-row input[type=url]{flex:1;min-width:220px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;outline:none}
   .link-row input[type=url]:focus{border-color:var(--acc)}
+  .link-row input[type=text]{flex:1;min-width:140px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;outline:none}
+  .link-row input[type=text]:focus{border-color:var(--acc)}
+  .settings input[type=text],.settings select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text)}
+  .cc-opts{margin-top:10px;background:none;border:0;padding:0}
+  .cc-log{margin:10px 0 0;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;background:#0c0a0e;border:1px solid var(--line);border-radius:10px;padding:10px;color:#ffb3ba}
+  .cc-log.ok{color:var(--mut)}
+  .b-code{color:#8fe3ff}
   .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden}
   .seg input{display:none}
   .seg span{display:block;padding:8px 14px;cursor:pointer;color:var(--mut);font-weight:600}
@@ -123,6 +130,45 @@
     <div class="link-note" id="linkNote">Links are fetched by the Convertly download server, which needs an access key (Settings → Server API key). <a href="https://github.com/Brickey8171/Convertly#download-server" target="_blank" rel="noopener">How to run it</a>. Only download videos you have the right to save.</div>
   </div>
 
+  <div class="link-panel" id="ccPanel">
+    <div class="link-head">
+      <b>Code → iPhone dylib</b>
+      <span class="pill" title="Built on your Convertly server with clang for iOS">arm64 · iOS</span>
+    </div>
+    <div class="link-row">
+      <label class="btn" for="ccFiles" style="display:flex;align-items:center">Choose files</label>
+      <input type="file" id="ccFiles" multiple hidden accept=".c,.m,.mm,.cpp,.cc,.cxx,.h,.hpp,.hh,.hxx,.inc">
+      <input type="text" id="ccName" placeholder="Name (e.g. Tweak)" autocomplete="off" spellcheck="false">
+      <button class="btn pri" id="ccGo" type="button" disabled>Build dylib</button>
+    </div>
+    <div class="link-note" id="ccList">Pick your .c, .m (Objective-C) or .cpp files plus their headers. They're compiled together into one signed arm64 .dylib.</div>
+    <details class="cc-opts">
+      <summary>Build options</summary>
+      <div class="settings">
+        <label>Minimum iOS
+          <select id="ccIos"><option>12.0</option><option>13.0</option><option selected>14.0</option><option>15.0</option><option>16.0</option></select>
+        </label>
+        <label>Optimization
+          <select id="ccOpt"><option value="O0">None (-O0)</option><option value="O2" selected>Fast (-O2)</option><option value="Os">Small (-Os)</option></select>
+        </label>
+        <label>Extra frameworks
+          <input type="text" id="ccFw" placeholder="e.g. AVFoundation, WebKit" style="width:220px">
+        </label>
+        <label>Extra libraries
+          <input type="text" id="ccLibs" placeholder="e.g. sqlite3, z" style="width:160px">
+        </label>
+        <label>Defines
+          <input type="text" id="ccDefs" placeholder="e.g. DEBUG=1" style="width:160px">
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="ccArc" checked> ARC for Objective-C</label>
+        <label style="flex-direction:row;align-items:center;gap:6px" title="For symbols another library provides when the dylib loads, e.g. MSHookFunction from Substrate">
+          <input type="checkbox" id="ccDyn"> Allow symbols resolved at load time
+        </label>
+      </div>
+    </details>
+    <pre class="cc-log hidden" id="ccLog"></pre>
+  </div>
+
   <div class="drop" id="drop" tabindex="0">
     <b>Drop files here or click to choose</b>
     <span>You can also paste an image with Ctrl+V</span>
@@ -132,6 +178,7 @@
       <span class="chip">MP3 · WAV · FLAC · OGG · M4A · OPUS</span>
       <span class="chip">PDF · DOCX · MD · HTML · TXT</span>
       <span class="chip">XLSX · CSV · ODS · JSON · YAML · XML</span>
+      <span class="chip">C · M · CPP → DYLIB (iPhone)</span>
     </div>
     <input type="file" id="picker" multiple hidden>
   </div>
@@ -272,6 +319,7 @@ reg("video", ["mp4", "webm", "mov", "avi", "mkv", "flv", "wmv", "m4v", "3gp", "m
 reg("sheet", ["csv", "tsv", "xlsx", "xls", "ods"]);
 reg("data", ["json", "yaml", "xml"]);
 reg("doc", ["pdf", "docx", "md", "html", "txt"]);
+reg("code", ["c", "m", "mm", "cpp", "cc", "cxx"]);
 
 const AUDIO_OUT = ["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "aiff"];
 const VIDEO_OUT = ["mp4", "webm", "mov", "mkv", "avi", "gif"];
@@ -280,7 +328,7 @@ const TABLE_OUT = ["xlsx", "xls", "ods", "csv", "tsv", "json", "yaml", "xml", "h
 const DOC_OUT = { pdf: ["png", "jpg", "webp", "txt", "docx", "html", "md"], docx: ["pdf", "html", "md", "txt"], md: ["html", "pdf", "docx", "txt"], html: ["pdf", "docx", "md", "txt"], txt: ["pdf", "docx", "html", "md"] };
 const GENERIC = ["zip", "base64"];
 
-const LABEL = { base64: "Base64 text", zip: "ZIP archive" };
+const LABEL = { base64: "Base64 text", zip: "ZIP archive", dylib: "DYLIB (iPhone)" };
 const MIME = {
   png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", ico: "image/x-icon", tiff: "image/tiff",
   pdf: "application/pdf", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac", m4a: "audio/mp4", aac: "audio/aac",
@@ -304,6 +352,7 @@ function targetsFor(ext) {
   else if (fam === "video") t = VIDEO_OUT.concat(AUDIO_OUT);
   else if (fam === "sheet" || fam === "data") t = TABLE_OUT;
   else if (fam === "doc") t = DOC_OUT[ext];
+  else if (fam === "code") t = ["dylib"];
   return t.filter(x => x !== ext).concat(GENERIC);
 }
 
@@ -697,6 +746,7 @@ async function convert(file, from, to, onProg, onStatus) {
   if (fam === "image") return encodeCanvas(await decodeImage(file, from, onStatus), to, onStatus);
   if (fam === "sheet" || fam === "data") return convertTable(file, from, to);
   if (fam === "doc") return convertDoc(file, from, to, name, onProg);
+  if (fam === "code" && to === "dylib") { onStatus("Compiling on your server…"); return (await compileDylib([file], { name })).blob; }
   throw new Error("No converter for ." + from);
 }
 function outName(file, to, blob) {
@@ -718,7 +768,7 @@ function addFiles(list) {
 function optionsHTML(targets, sel) {
   const groups = { "Image": [], "Video": [], "Audio": [], "Document": [], "Data / Sheet": [], "Other": [] };
   for (const t of targets) {
-    const g = GENERIC.includes(t) ? "Other" : t === "gif" || FAMILY[t] === "image" ? "Image" : FAMILY[t] === "video" ? "Video" : FAMILY[t] === "audio" ? "Audio" : FAMILY[t] === "doc" ? "Document" : "Data / Sheet";
+    const g = GENERIC.includes(t) || t === "dylib" ? "Other" : t === "gif" || FAMILY[t] === "image" ? "Image" : FAMILY[t] === "video" ? "Video" : FAMILY[t] === "audio" ? "Audio" : FAMILY[t] === "doc" ? "Document" : "Data / Sheet";
     groups[g].push(t);
   }
   return Object.entries(groups).filter(([, a]) => a.length).map(([g, a]) =>
@@ -935,6 +985,78 @@ window.addEventListener("paste", e => {
   const files = [...(e.clipboardData ? e.clipboardData.files : [])];
   if (files.length) addFiles(files.map((f, i) => f.name && f.name !== "image.png" ? f : new File([f], `pasted-${Date.now()}-${i}.${MIME_TO_EXT[f.type] || "png"}`, { type: f.type })));
 });
+/* ---------- Code → iPhone dylib (compiled on the Convertly server) ---------- */
+async function compileDylib(files, o = {}) {
+  const fd = new FormData();
+  files.forEach(f => fd.append("files", f, f.name));
+  const val = id => ($(id) ? $(id).value.trim() : "");
+  fd.append("name", (o.name || val("ccName") || "Tweak").replace(/\.dylib$/i, ""));
+  fd.append("min_ios", val("ccIos") || "14.0");
+  fd.append("opt", val("ccOpt") || "O2");
+  fd.append("frameworks", val("ccFw"));
+  fd.append("libs", val("ccLibs"));
+  fd.append("defines", val("ccDefs"));
+  fd.append("arc", $("ccArc") && !$("ccArc").checked ? "0" : "1");
+  fd.append("dynamic_lookup", $("ccDyn") && $("ccDyn").checked ? "1" : "0");
+  let res;
+  try { res = await api("/api/compile", { method: "POST", body: fd }); }
+  catch (e) {
+    // put the first compiler error (and a hint) right into the message
+    const lines = (e.log || "").split("\n");
+    const first = lines.find(l => /error:/.test(l));
+    if (first) e.message += " " + first.replace(/^.*?error:\s*/, "").slice(0, 160);
+    if (/undefined symbol/i.test(e.log || "")) e.message += " (if another library provides it when the dylib loads, tick “Allow symbols resolved at load time” in Build options)";
+    throw e;
+  }
+  const name = decodeURIComponent(res.headers.get("X-Filename") || "") || "Tweak.dylib";
+  const log = decodeURIComponent(res.headers.get("X-Compile-Log") || "");
+  const blob = new Blob([await res.arrayBuffer()], { type: "application/x-mach-binary" });
+  return { blob, name, log };
+}
+let ccFiles = [];
+const CC_SRC = /\.(c|m|mm|cpp|cc|cxx)$/i;
+function ccRender() {
+  const src = ccFiles.filter(f => CC_SRC.test(f.name)).length;
+  $("ccGo").disabled = !src;
+  $("ccList").textContent = ccFiles.length
+    ? `${ccFiles.length} file${ccFiles.length > 1 ? "s" : ""}: ${ccFiles.map(f => f.name).join(", ")}` + (src ? "" : " (add at least one .c, .m or .cpp)")
+    : "Pick your .c, .m (Objective-C) or .cpp files plus their headers. They're compiled together into one signed arm64 .dylib.";
+}
+$("ccFiles").addEventListener("change", () => {
+  const add = [...$("ccFiles").files];
+  // same name again replaces the older copy
+  ccFiles = ccFiles.filter(f => !add.some(a => a.name === f.name)).concat(add);
+  $("ccFiles").value = "";
+  if (!$("ccName").value.trim()) {
+    const first = ccFiles.find(f => CC_SRC.test(f.name));
+    if (first) $("ccName").placeholder = baseName(first.name);
+  }
+  ccRender();
+});
+$("ccGo").addEventListener("click", async () => {
+  const log = $("ccLog");
+  log.className = "cc-log hidden"; log.textContent = "";
+  if (srvOK !== true && !(await checkServer())) {
+    log.className = "cc-log"; log.textContent = `Can't reach the server at ${srvBase()}. Set it up under Settings.`;
+    return;
+  }
+  const name = $("ccName").value.trim() || $("ccName").placeholder.replace(/^Name.*$/, "") || "Tweak";
+  const it = { id: ++uid, url: null, ext: "dylib", title: name.replace(/\.dylib$/i, "") + ".dylib", file: null, targets: [], status: "busy", msg: "Compiling on your server… (the free server can take a minute)" };
+  items.unshift(it); render();
+  $("ccGo").disabled = true;
+  try {
+    const r = await compileDylib(ccFiles, { name });
+    it.file = new File([r.blob], r.name, { type: r.blob.type });
+    it.blob = it.file; it.name = r.name; it.title = r.name; it.status = "done"; it.targets = targetsFor("dylib");
+    if (r.log.trim()) { log.className = "cc-log ok"; log.textContent = "Built with warnings:\n\n" + r.log; }
+  } catch (e) {
+    it.status = "error"; it.msg = "Error: " + e.message;
+    log.className = "cc-log"; log.textContent = e.log || e.message;
+  }
+  $("ccGo").disabled = false;
+  render();
+});
+
 /* ---------- From a link (talks to the Convertly download server) ---------- */
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -950,12 +1072,13 @@ const srvHeaders = (json) => {
 };
 async function api(path, opts = {}) {
   let res;
-  try { res = await fetch(srvBase() + path, { ...opts, headers: srvHeaders(!!opts.body) }); }
+  try { res = await fetch(srvBase() + path, { ...opts, headers: srvHeaders(typeof opts.body === "string") }); }
   catch { throw new Error(`Can't reach the download server at ${srvBase()}. Is it running? (Settings → Download server URL)`); }
   if (!res.ok) {
-    let msg = "Server error " + res.status;
-    try { msg = (await res.json()).error || msg; } catch {}
-    throw new Error(msg);
+    let msg = "Server error " + res.status, log = "";
+    try { const j = await res.json(); msg = j.error || msg; log = j.log || ""; } catch {}
+    const err = new Error(msg); err.log = log;
+    throw err;
   }
   return res;
 }

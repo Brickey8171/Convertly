@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -36,6 +37,10 @@ COOKIES_FILE = os.environ.get("COOKIES_FILE", "").strip()
 # YouTube's "confirm you're not a bot" block on cloud servers. Other sites still use yt-dlp.
 VIDKRAKEN_API_KEY = os.environ.get("VIDKRAKEN_API_KEY", "").strip()
 VIDKRAKEN_BASE = os.environ.get("VIDKRAKEN_BASE", "https://vidkraken.com/api/v2").rstrip("/")
+# C / Objective-C / C++ → iPhone .dylib (needs clang, lld and an iOS SDK; the Docker image has all three)
+IOS_SDK = os.environ.get("IOS_SDK", "/opt/ios-sdk/iPhoneOS16.5.sdk")
+COMPILE_USER = os.environ.get("COMPILE_USER", "builder")  # unprivileged user, so code can't read server secrets
+COMPILE_TIMEOUT = int(os.environ.get("COMPILE_TIMEOUT", "240"))
 
 BLOCKED_HOSTS = ("spotify.com", "spotify.link", "music.apple.com", "tidal.com", "deezer.com")
 
@@ -81,7 +86,7 @@ def cors(resp):
         resp.headers["Vary"] = "Origin"
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-API-Key"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    resp.headers["Access-Control-Expose-Headers"] = "Content-Disposition, Content-Length, X-Filename"
+    resp.headers["Access-Control-Expose-Headers"] = "Content-Disposition, Content-Length, X-Filename, X-Compile-Log"
     # lets an https page (GitHub Pages) talk to this server on localhost in Chrome
     resp.headers["Access-Control-Allow-Private-Network"] = "true"
     return resp
@@ -253,6 +258,141 @@ def run_vidkraken(job, video_id, fmt, quality, update):
     raise ValueError("VidKraken took too long. Try again later.")
 
 
+# ---------------------------------------------------------------- C → dylib
+SRC_EXT = {".c": "c", ".m": "objc", ".mm": "objc++", ".cpp": "c++", ".cc": "c++", ".cxx": "c++"}
+HDR_EXT = {".h", ".hpp", ".hh", ".hxx", ".inc"}
+compile_slot = threading.Semaphore(1)
+
+
+def compiler_ready():
+    return bool(shutil.which("clang") and os.path.isdir(IOS_SDK))
+
+
+def run_tool(args, cwd):
+    """Runs clang as the unprivileged build user with a clean environment."""
+    kw = {}
+    if os.geteuid() == 0 and COMPILE_USER:
+        try:
+            import pwd
+            pwd.getpwnam(COMPILE_USER)
+            kw["user"] = COMPILE_USER
+        except KeyError:
+            pass
+
+    def limits():
+        try:
+            import resource
+            resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (200 << 20, 200 << 20))
+        except Exception:
+            pass
+
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=COMPILE_TIMEOUT,
+                          env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": cwd, "LANG": "C.UTF-8"},
+                          preexec_fn=limits, **kw)
+
+
+@app.post("/api/compile")
+def compile_dylib():
+    if not compiler_ready():
+        return error("This server has no iOS compiler installed (redeploy with the Docker image).", 501)
+    files = request.files.getlist("files")
+    if not files:
+        return error("Add at least one .c, .m or .cpp file.")
+    if len(files) > 60:
+        return error("Too many files (max 60).")
+    name = re.sub(r"[^A-Za-z0-9_.-]", "", request.form.get("name", "") or "")[:60].removesuffix(".dylib") or "Tweak"
+    min_ios = request.form.get("min_ios", "14.0")
+    if not re.fullmatch(r"1[2-8]\.\d", min_ios):
+        min_ios = "14.0"
+    opt = request.form.get("opt", "O2")
+    if opt not in ("O0", "O1", "O2", "O3", "Os", "Oz"):
+        opt = "O2"
+    arc = request.form.get("arc", "1") != "0"
+    dynamic_lookup = request.form.get("dynamic_lookup", "0") == "1"
+    frameworks = [f for f in re.split(r"[\s,]+", request.form.get("frameworks", "")) if re.fullmatch(r"[A-Za-z0-9_]{1,60}", f)]
+    libs = [l for l in re.split(r"[\s,]+", request.form.get("libs", "")) if re.fullmatch(r"[A-Za-z0-9_+.-]{1,60}", l)]
+    defines = [d for d in re.split(r"[\s,]+", request.form.get("defines", "")) if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,60}(=[A-Za-z0-9_.\-\"]{0,60})?", d)]
+
+    work = tempfile.mkdtemp(prefix="convertly-cc-")
+    try:
+        total, sources, langs = 0, [], set()
+        for f in files:
+            base = os.path.basename((f.filename or "").replace("\\", "/"))
+            if not re.fullmatch(r"[A-Za-z0-9_.+ -]{1,100}", base) or base.startswith("."):
+                return error(f"Unsupported file name: {base or '(empty)'}")
+            ext = os.path.splitext(base)[1].lower()
+            if ext not in SRC_EXT and ext not in HDR_EXT:
+                return error(f"{base}: only .c .m .mm .cpp .cc .cxx and headers (.h .hpp) are supported.")
+            data = f.read(5 * 1024 * 1024 + 1)
+            total += len(data)
+            if total > 5 * 1024 * 1024:
+                return error("Source files are too big (max 5 MB together).")
+            with open(os.path.join(work, base), "wb") as out:
+                out.write(data)
+            if ext in SRC_EXT:
+                sources.append(base)
+                langs.add(SRC_EXT[ext])
+        if not sources:
+            return error("Only headers were uploaded. Add at least one .c, .m or .cpp file.")
+        os.chmod(work, 0o777)
+        for fn in os.listdir(work):
+            os.chmod(os.path.join(work, fn), 0o666)
+
+        target = ["-target", f"arm64-apple-ios{min_ios}", "-isysroot", IOS_SDK]
+        common = target + [f"-{opt}", "-fvisibility=default", "-fno-color-diagnostics", "-I", "."] + [f"-D{d}" for d in defines]
+        log = []
+        with compile_slot:
+            objects = []
+            for i, src in enumerate(sources):
+                ext = os.path.splitext(src)[1].lower()
+                lang = SRC_EXT[ext]
+                cmd = ["clang++" if "++" in lang else "clang", *common, "-c", src, "-o", f"obj{i}.o"]
+                if lang in ("objc", "objc++") and arc:
+                    cmd.insert(1, "-fobjc-arc")
+                if "++" in lang:
+                    cmd.insert(1, "-std=gnu++17")
+                r = run_tool(cmd, work)
+                if r.stderr.strip():
+                    log.append(r.stderr.strip())
+                if r.returncode != 0:
+                    return jsonify(error=f"Compiling {src} failed.", log="\n".join(log)[-20000:]), 400
+                objects.append(f"obj{i}.o")
+
+            fw = ["Foundation", "CoreFoundation"]
+            if langs & {"objc", "objc++"}:
+                fw += ["UIKit", "CoreGraphics", "QuartzCore"]
+            fw += [f for f in frameworks if f not in fw]
+            link = ["clang++" if langs & {"c++", "objc++"} else "clang", *target, "-dynamiclib", "-fuse-ld=lld",
+                    "-Wl,-adhoc_codesign", "-install_name", f"@rpath/{name}.dylib", *objects, "-o", f"{name}.dylib"]
+            for f in fw:
+                link += ["-framework", f]
+            if langs & {"objc", "objc++"}:
+                link.append("-lobjc")
+            link += [f"-l{l}" for l in libs]
+            if dynamic_lookup:
+                link += ["-Wl,-undefined,dynamic_lookup"]
+            r = run_tool(link, work)
+            if r.stderr.strip():
+                log.append(r.stderr.strip())
+            if r.returncode != 0:
+                return jsonify(error="Linking failed.", log="\n".join(log)[-20000:]), 400
+
+        out = os.path.join(work, f"{name}.dylib")
+        with open(out, "rb") as fh:
+            data = fh.read()
+        resp = Response(data, mimetype="application/x-mach-binary", headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}.dylib",
+            "X-Filename": quote(f"{name}.dylib"),
+            "X-Compile-Log": quote("\n".join(log)[-3000:]),
+        })
+        return resp
+    except subprocess.TimeoutExpired:
+        return error("Compiling took too long and was stopped.", 400)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- routes
 @app.get("/")
 def index():
@@ -262,7 +402,8 @@ def index():
 @app.get("/api/health")
 def health():
     return jsonify(ok=True, yt_dlp=yt_dlp.version.__version__, ffmpeg=bool(FFMPEG or shutil.which("ffmpeg")),
-                   js_runtime=bool(DENO), key_required=bool(API_KEY), vidkraken=bool(VIDKRAKEN_API_KEY))
+                   js_runtime=bool(DENO), key_required=bool(API_KEY), vidkraken=bool(VIDKRAKEN_API_KEY),
+                   compiler=compiler_ready())
 
 
 @app.post("/api/info")

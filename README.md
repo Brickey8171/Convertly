@@ -18,6 +18,16 @@ A file converter that runs entirely in your browser, plus an optional small serv
 
 File conversions happen on your device; nothing is uploaded. Converter libraries load from jsDelivr the first time they're needed (FFmpeg for audio/video is about 30 MB).
 
+## Code → iPhone dylib
+
+Upload C (`.c`), Objective-C (`.m`, `.mm`) or C++ (`.cpp`) files plus their headers and get one signed **arm64 iOS `.dylib`** back, e.g. for injecting into an app. Use the **Code → iPhone dylib** panel for projects with several files; a single source file dropped into the normal converter can also be converted to **DYLIB**.
+
+- Compiled on the download server with clang + lld against the iOS 16.5 SDK from [theos/sdks](https://github.com/theos/sdks) (Apple's SDK license applies to it). The linker adds an ad-hoc signature.
+- Objective-C files link Foundation, UIKit, CoreGraphics and QuartzCore automatically; more frameworks, libraries and defines can be added under **Build options**.
+- **Allow symbols resolved at load time** (`-undefined dynamic_lookup`) is for functions another library provides when the dylib loads, such as `MSHookFunction`.
+- Uploaded code is compiled by an unprivileged `builder` user with a clean environment, so it can't read the server's keys. Max 60 files / 5 MB per build.
+- API: `POST /api/compile` (multipart: `files`, `name`, `min_ios`, `opt`, `frameworks`, `libs`, `defines`, `arc`, `dynamic_lookup`) → the `.dylib`, or JSON `{error, log}` with the compiler output.
+
 ## Android app
 
 Download the latest APK from [Releases](https://github.com/Brickey8171/Convertly/releases) (`Convertly-universal.apk` fits every phone). The app wraps the site and adds:
